@@ -530,6 +530,20 @@ export class RoutineScheduler implements RoutineDueSource {
     return sender?.kind === "routine" ? this.#workflowRuns.handoffSource(sender.runId) : null;
   }
 
+  runStartedInOpenBot(deliveryId: string): boolean {
+    const sender = this.#mailbox.getDelivery(deliveryId)?.delivery.sender;
+    if (sender?.kind !== "routine") return false;
+    const workflowRun = this.#workflowRuns.run(sender.runId);
+    if (workflowRun) {
+      const { source, graph, triggerNodeId } = workflowRun;
+      const trigger = graph.nodes.find((node) => node.id === triggerNodeId)?.fields.trigger ?? "manual";
+      return [source, trigger].every((start) => start === "manual" || start === "schedule");
+    }
+    if (this.#workflowRuns.handoffSource(sender.runId) === "manual") return true;
+    const run = this.#routines.run(sender.runId);
+    return run !== null && run.source !== "webhook";
+  }
+
   workflowStepFeedsWork(deliveryId: string): boolean {
     const delivery = this.#mailbox.getDelivery(deliveryId)?.delivery;
     if (delivery?.sender.kind !== "routine") return false;

@@ -846,9 +846,10 @@ The `proactivity_items` tool (`src/backend/agent/proactivity-tools.ts`) lists, c
 snoozes items from a chat. The primary agent gets the items of all agents of that person. Another
 agent gets its own items. The host refuses the tool in a shared chat and when Proactivity is off.
 A routine run or a workflow step has no person as its sender. It gets the list of the person at the host
-(`HostService.localPersonId`), only when no other person can read the agent, and it can only list. The run
-can send the items on, for example in a workflow output to Slack. A run that a webhook, an email or a chat
-message starts also has outside text in its input.
+(`HostService.localPersonId`), only when no other person can read the agent, and it can only list. A schedule
+or a person in OpenBot must start the run (`RoutineScheduler.runStartedInOpenBot`): a run that a webhook, an
+email, GitHub or a chat app starts has outside text in its input and can answer that person, so the host refuses
+it. The run can send the items on, for example in a workflow output to Slack.
 
 `FollowUps.observe` reports each action with no item text (`src/backend/follow-ups/activity.ts`). The
 main process sends `system_proactivity` only for the list of the server owner.

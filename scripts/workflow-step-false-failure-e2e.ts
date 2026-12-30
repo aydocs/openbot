@@ -473,6 +473,143 @@ try {
       .deliveries.every((delivery) => !["queued", "starting", "running"].includes(delivery.status)),
   );
 
+  const callFrom = async (start: () => Promise<unknown>, earlierCalls = 0) => {
+    const before = toolLogs().length + earlierCalls;
+    await start();
+    const { result } = await waitFor("the answer of proactivity_items", async () => toolLogs()[before]);
+    return { success: result?.success === true, text: result?.contentItems[0]?.text ?? "" };
+  };
+  const list = { action: "list" };
+  const callText = (tool: string, args: { action: string; ids?: string[] } | Record<string, string>) =>
+    `${READ_MARK} ${tool} ${JSON.stringify(args)}`;
+  const itemsWorkflow = async (
+    trigger: "manual" | "webhook",
+    args: { action: string; ids?: string[] } = list,
+    runIn: "chat" | "thread" = "chat",
+  ) => {
+    assert.ok(workflows);
+    const created = await runCauseEffect(workflows.create({ title: "Open items" }));
+    const saved = await runCauseEffect(
+      workflows.saveGraph({
+        workflowId: created.summary.id,
+        baseRevision: created.revision,
+        graph: {
+          nodes: [
+            { id: "start", kind: "trigger", at: { x: 0, y: 0 }, fields: { trigger } },
+            {
+              id: "select",
+              kind: "agent",
+              at: { x: 300, y: 0 },
+              fields: { agentId: agent.id, task: callText("proactivity_items", args), runIn },
+            },
+          ],
+          edges: [{ id: "start-select", from: "start", to: "select", type: "text" }],
+          strokes: [],
+        },
+      }),
+    );
+    assert.ok(saved.ok);
+    return created.summary.id;
+  };
+  const runByHand = async (...setup: Parameters<typeof itemsWorkflow>) => {
+    const workflowId = await itemsWorkflow(...setup);
+    return callFrom(async () => {
+      assert.ok(workflows);
+      return runCauseEffect(workflows.startRun({ workflowId, requestId: crypto.randomUUID() }));
+    });
+  };
+  const webhookEvent = () => {
+    const now = new Date().toISOString();
+    return {
+      deliveryId: crypto.randomUUID(),
+      eventType: "request",
+      data: { text: "A new request." },
+      occurredAt: now,
+      receivedAt: now,
+    };
+  };
+  const webhookRoutineRun = async () => {
+    const owner = { kind: "agent" as const, id: agent.id };
+    const saved = agents.routineRecords.save(owner, undefined, {
+      name: "Outside items",
+      instruction: callText("proactivity_items", list),
+      active: true,
+      timezone: "UTC",
+      trigger: { kind: "webhook", eventType: null, filters: [], secretCiphertext: "sealed" },
+    });
+    return callFrom(() => runCauseEffect(agents.routineRecords.receiveWebhook(owner, saved.id, webhookEvent())));
+  };
+  const webhookRun = async () => {
+    const workflowId = await itemsWorkflow("webhook");
+    return callFrom(async () => {
+      assert.ok(workflows);
+      return runCauseEffect(workflows.receiveWebhook({ workflowId, nodeId: "start", event: webhookEvent() }));
+    });
+  };
+  const runTrigger = async () => {
+    const workflowId = await itemsWorkflow("webhook");
+    return callFrom(async () => {
+      assert.ok(workflows);
+      return runCauseEffect(workflows.startRun({ workflowId, fromNodeId: "start", requestId: crypto.randomUUID() }));
+    });
+  };
+  const noPerson = await runByHand("manual");
+  pass(
+    "A workflow step does not read a Proactivity list when the host has no person",
+    !noPerson.success && noPerson.text.includes("is private") && !noPerson.text.includes("is off"),
+    noPerson.text,
+  );
+  proactivity.hasPerson = true;
+  agents.followUps.status(HOST_PERSON, { ...defaultFollowUpPreferences("Asia/Tokyo"), revision: 1 });
+  const routine = agents.createRoutine({
+    agentId: agent.id,
+    name: "Open items",
+    instruction: callText("proactivity_items", list),
+    active: true,
+    timezone: "UTC",
+    schedule: { kind: "daily", time: "03:00" },
+  });
+  const runRoutine = () =>
+    callFrom(() => runCauseEffect(agents.testRoutine({ agentId: agent.id, routineId: routine.id })));
+  const askAgent = async (tool: string, args: Record<string, string>) =>
+    callFrom(() => runCauseEffect(agents.sendMessage({ agentId: agent.id, text: callText(tool, args) })), 1);
+  const reads = {
+    chat: await runByHand("manual"),
+    thread: await runByHand("manual", list, "thread"),
+    routine: await runRoutine(),
+    workflowOfAgent: await askAgent("run_workflow", { workflowId: await itemsWorkflow("manual") }),
+    routineOfAgent: await askAgent("test_routine", { routineId: routine.id }),
+  };
+  pass(
+    "A workflow step and a routine read the Proactivity list of the person at the host (#46083)",
+    Object.values(reads).every(({ success, text }) => success && text.includes('"timezone":"Asia/Tokyo"')),
+    JSON.stringify(reads),
+  );
+  const outside = {
+    workflow: await webhookRun(),
+    workflowTrigger: await runTrigger(),
+    routine: await webhookRoutineRun(),
+  };
+  pass(
+    "A run that starts with a webhook does not read the list",
+    Object.values(outside).every(({ success, text }) => !success && text.includes("started this run")),
+    JSON.stringify(outside),
+  );
+  const change = await runByHand("manual", { action: "dismiss", ids: ["item"] });
+  pass(
+    "A workflow step cannot change a Proactivity item",
+    !change.success && change.text.includes("can only list"),
+    change.text,
+  );
+  proactivity.soleViewer = false;
+  const shared = [await runByHand("manual"), await runRoutine()];
+  pass(
+    "A workflow step and a routine do not read the list in a chat that other people can read",
+    shared.every(({ success, text }) => !success && text.includes("Other people can read this chat")),
+    JSON.stringify(shared),
+  );
+  proactivity.hasPerson = false;
+
   const quiet = await runWorkflow("nothing failed", agent.id, NOTHING_FAILED);
   pass(
     "A workflow step's report with a reason that says nothing failed is refused",
@@ -742,105 +879,6 @@ try {
     "An agent with no waiting channel message has no channel count",
     clearedRow !== undefined && !("queuedChannelMessages" in clearedRow),
     JSON.stringify(clearedRow),
-  );
-
-  const callFrom = async (start: () => Promise<unknown>) => {
-    const before = toolLogs().length;
-    await start();
-    const { result } = await waitFor("the answer of proactivity_items", async () => toolLogs()[before]);
-    return { success: result?.success === true, text: result?.contentItems[0]?.text ?? "" };
-  };
-  const proactivityStep = (
-    args: { action: string; ids?: string[] },
-    trigger: "manual" | "webhook",
-    runIn: "chat" | "thread" = "chat",
-  ) =>
-    callFrom(async () => {
-      assert.ok(workflows);
-      const created = await runCauseEffect(workflows.create({ title: "Open items" }));
-      const saved = await runCauseEffect(
-        workflows.saveGraph({
-          workflowId: created.summary.id,
-          baseRevision: created.revision,
-          graph: {
-            nodes: [
-              { id: "start", kind: "trigger", at: { x: 0, y: 0 }, fields: { trigger } },
-              {
-                id: "select",
-                kind: "agent",
-                at: { x: 300, y: 0 },
-                fields: {
-                  agentId: agent.id,
-                  task: `${READ_MARK} proactivity_items ${JSON.stringify(args)}`,
-                  runIn,
-                },
-              },
-            ],
-            edges: [{ id: "start-select", from: "start", to: "select", type: "text" }],
-            strokes: [],
-          },
-        }),
-      );
-      assert.ok(saved.ok);
-      const workflowId = created.summary.id;
-      if (trigger === "manual")
-        return runCauseEffect(workflows.startRun({ workflowId, requestId: crypto.randomUUID() }));
-      return runCauseEffect(
-        workflows.receiveWebhook({
-          workflowId,
-          nodeId: "start",
-          event: {
-            deliveryId: crypto.randomUUID(),
-            eventType: "request",
-            data: { text: "A new request." },
-            occurredAt: new Date().toISOString(),
-            receivedAt: new Date().toISOString(),
-          },
-        }),
-      );
-    });
-  const list = { action: "list" };
-  const noPerson = await proactivityStep(list, "manual");
-  pass(
-    "A workflow step does not read a Proactivity list when the host has no person",
-    !noPerson.success && noPerson.text.includes("is private") && !noPerson.text.includes("is off"),
-    noPerson.text,
-  );
-  proactivity.hasPerson = true;
-  agents.followUps.status(HOST_PERSON, { ...defaultFollowUpPreferences("Asia/Tokyo"), revision: 1 });
-  const routine = agents.createRoutine({
-    agentId: agent.id,
-    name: "Open items",
-    instruction: `${READ_MARK} proactivity_items ${JSON.stringify(list)}`,
-    active: true,
-    timezone: "UTC",
-    schedule: { kind: "daily", time: "03:00" },
-  });
-  const runRoutine = () =>
-    callFrom(() => runCauseEffect(agents.testRoutine({ agentId: agent.id, routineId: routine.id })));
-  const reads = {
-    chat: await proactivityStep(list, "manual"),
-    thread: await proactivityStep(list, "manual", "thread"),
-    webhook: await proactivityStep(list, "webhook"),
-    routine: await runRoutine(),
-  };
-  pass(
-    "A workflow step and a routine read the Proactivity list of the person at the host (#46083)",
-    Object.values(reads).every(({ success, text }) => success && text.includes('"timezone":"Asia/Tokyo"')),
-    JSON.stringify(reads),
-  );
-  const change = await proactivityStep({ action: "dismiss", ids: ["item"] }, "manual");
-  pass(
-    "A workflow step cannot change a Proactivity item",
-    !change.success && change.text.includes("can only list"),
-    change.text,
-  );
-  proactivity.soleViewer = false;
-  const shared = [await proactivityStep(list, "manual"), await runRoutine()];
-  pass(
-    "A workflow step and a routine do not read the list in a chat that other people can read",
-    shared.every(({ success, text }) => !success && text.includes("Other people can read this chat")),
-    JSON.stringify(shared),
   );
 
   const approver = await runCauseEffect(

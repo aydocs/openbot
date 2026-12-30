@@ -3575,6 +3575,10 @@ export class OpenBotToolRouter {
         this.#mailbox.turnServesExternalChat(senderAgentId, params.turnId)
       )
         return openBotToolFailure("The Proactivity list is private. Ask in a direct OpenBot chat.");
+      if (routineTurn && !deliveries.every(({ delivery }) => this.#routines.runStartedInOpenBot(delivery.id)))
+        return openBotToolFailure(
+          "The Proactivity list is private. A webhook, an email or a message in another app started this run, so it cannot read the list. The user can ask in a direct OpenBot chat.",
+        );
       const names = new Map(this.#hooks.listAgents().map((agent) => [agent.id, agent.name]));
       return runProactivityTool(proactivity, args, {
         memberId,
