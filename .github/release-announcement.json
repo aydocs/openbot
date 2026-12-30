@@ -1,10 +1,10 @@
 {
-  "version": "0.94.0",
+  "version": "0.98.0",
   "highlights": [
-    "Update your joined server to 0.94.0 to use the new server features and fixes.",
-    "OpenBot starts again when it has a very large message history, and starts faster on a slow disk.",
-    "Use OpenBot in Bahasa Indonesia.",
-    "Let an agent start a new chat for another agent. You turn this on in the settings of the other agent.",
-    "Chats no longer stay on \"Thinking it through…\" after the agent finished its work."
+    "Update your joined server to 0.98.0, and check the usage size of each app that you share with rooms, a shared list, a leaderboard or a survey.",
+    "Open Glide over any app with Control+Space on Mac or Ctrl+Space on Windows and Linux, and talk or type to get answers, drawings and help with clicks.",
+    "Find apps that other people made in App Studio, play them, and make your own version when the maker permits it.",
+    "Keep your shared App Studio apps online with no end date, and publish new edits or stop sharing from one window.",
+    "Dictate into any app on your computer with Wisper. Turn it on in Settings > Wisper, where you also find the talk key."
   ]
 }

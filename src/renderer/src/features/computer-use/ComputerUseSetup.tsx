@@ -21,20 +21,23 @@ import {
   Monitor,
   MousePointer2,
   RefreshCw,
+  RotateCcw,
   SettingsSection,
   Skeleton,
   SwitchField,
   TriangleAlert,
 } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
+import { Dynamic } from "@solidjs/web";
 import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import "./computer-use.css";
 import { desktopAnalytics } from "../../analytics";
-import { idleRestartTarget } from "../updates/updates-port";
 import { computerUsePort } from "./computer-use-port";
 
 export interface ComputerUseSetupProps {
   variant: "settings" | "compact";
   canChangeBrowserProfileAccess?: boolean;
+  onRestartWhenIdle: () => Promise<void>;
 }
 
 const PERMISSION_DETAILS: Record<
@@ -62,12 +65,18 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
   const [savingAccess, setSavingAccess] = createSignal(false);
   const [accessError, setAccessError] = createSignal(false);
   const [busyPermission, setBusyPermission] = createSignal<MacPermissionId | null>(null);
+  const [resettingPermission, setResettingPermission] = createSignal<MacPermissionId | null>(null);
   const [restarting, setRestarting] = createSignal(false);
   const [restartError, setRestartError] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
+  const [openError, setOpenError] = createSignal<string | null>(null);
   const [grantAttempts, setGrantAttempts] = createSignal<ReadonlySet<MacPermissionId>>(new Set());
   const [stillMissing, setStillMissing] = createSignal<ReadonlySet<MacPermissionId>>(new Set());
   let disposed = false;
+  let pushedState: ComputerUseState | null = null;
+
+  const newestState = (answer: ComputerUseState, pushedBefore: ComputerUseState | null) =>
+    pushedState !== null && pushedState !== pushedBefore ? pushedState : answer;
 
   const permissions = () => state()?.permissions ?? [];
 
@@ -75,8 +84,10 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
     if (loading() || savingAccess()) return;
     setLoading(true);
     setError(null);
+    setOpenError(null);
+    const pushedBefore = pushedState;
     try {
-      const next = await computerUsePort().computerUse.getState();
+      const next = newestState(await computerUsePort().computerUse.getState(), pushedBefore);
       if (disposed) return;
       setState(next);
       markStillMissing(next);
@@ -91,8 +102,9 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
     if (savingAccess() || loading() || busyPermission()) return;
     setSavingAccess(true);
     setAccessError(false);
+    const pushedBefore = pushedState;
     try {
-      const next = await computerUsePort().computerUse.setBrowserProfileAccess(enabled);
+      const next = newestState(await computerUsePort().computerUse.setBrowserProfileAccess(enabled), pushedBefore);
       if (!disposed) setState(next);
     } catch {
       if (!disposed) setAccessError(true);
@@ -117,14 +129,32 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
     }
     setBusyPermission(permission);
     setError(null);
+    setOpenError(null);
     desktopAnalytics.track("computer_use_action", { action: "permission_opened", permission });
+    const pushedBefore = pushedState;
     try {
-      const next = await computerUsePort().computerUse.openPermissionPane(permission);
+      const next = newestState(await computerUsePort().computerUse.openPermissionPane(permission), pushedBefore);
       if (!disposed) setState(next);
     } catch (cause) {
-      if (!disposed) setError(errorMessage(cause, t("computerUse.error.openSettings")));
+      if (!disposed) setOpenError(errorMessage(cause, t("computerUse.error.openSettings")));
     } finally {
       if (!disposed) setBusyPermission(null);
+    }
+  }
+
+  async function resetPermission(permission: MacPermissionId): Promise<void> {
+    if (busyPermission() || resettingPermission() || savingAccess()) return;
+    setResettingPermission(permission);
+    setError(null);
+    setOpenError(null);
+    const pushedBefore = pushedState;
+    try {
+      const next = newestState(await computerUsePort().computerUse.resetPermission(permission), pushedBefore);
+      if (!disposed) setState(next);
+    } catch (cause) {
+      if (!disposed) setOpenError(errorMessage(cause, t("computerUse.help.resetFailed")));
+    } finally {
+      if (!disposed) setResettingPermission(null);
     }
   }
 
@@ -133,8 +163,7 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
     setRestarting(true);
     setRestartError(null);
     try {
-      const update = computerUsePort().update;
-      await update.restartWhenIdle(idleRestartTarget(await update.getStatus()));
+      await props.onRestartWhenIdle();
     } catch (cause) {
       if (!disposed) setRestartError(errorMessage(cause, t("update.idleRestart.requestFailed")));
     } finally {
@@ -146,11 +175,19 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
     if (showPermissions()) void loadState();
   };
   window.addEventListener("focus", recheckOnReturn);
+  const stopStateUpdates = computerUsePort().computerUse.onStateChanged((next) => {
+    pushedState = next;
+    if (disposed) return;
+    setError(null);
+    setOpenError(null);
+    setState(next);
+  });
 
   onSettled(() => void loadState());
   onCleanup(() => {
     disposed = true;
     window.removeEventListener("focus", recheckOnReturn);
+    stopStateUpdates();
   });
 
   const showPermissions = () => {
@@ -228,7 +265,10 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
           </AlertIcon>
           <AlertContent>
             <AlertTitle>{t("computerUse.restartRequired.title")}</AlertTitle>
-            <AlertDescription>{restartError() ?? t("computerUse.restartRequired.description")}</AlertDescription>
+            <AlertDescription>
+              {restartError() ??
+                `${t("computerUse.restartRequired.description")} ${t("computerUse.permission.accessibility.newName")}`}
+            </AlertDescription>
           </AlertContent>
           <AlertActions>
             <Button type="button" variant="outline" size="sm" loading={restarting()} onClick={() => void restart()}>
@@ -245,9 +285,11 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
           fallback={
             <PermissionGroup
               busy={busyPermission()}
+              resetting={resettingPermission()}
               permissions={permissions()}
               stillMissing={stillMissing()}
               onOpen={openPermission}
+              onReset={resetPermission}
             />
           }
         >
@@ -258,9 +300,11 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
           >
             <PermissionGroup
               busy={busyPermission()}
+              resetting={resettingPermission()}
               permissions={permissions()}
               stillMissing={stillMissing()}
               onOpen={openPermission}
+              onReset={resetPermission}
             />
             {recheck()}
           </SettingsSection>
@@ -313,14 +357,14 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
         </Show>
       </Show>
 
-      <Show when={error() && showPermissions()}>
+      <Show when={openError() && showPermissions()}>
         <Alert tone="danger" class="computer-use-alert" role="alert">
           <AlertIcon>
             <Info />
           </AlertIcon>
           <AlertContent>
             <AlertTitle>{t("computerUse.openSettingsFailed.title")}</AlertTitle>
-            <AlertDescription>{error()}</AlertDescription>
+            <AlertDescription>{openError()}</AlertDescription>
           </AlertContent>
         </Alert>
       </Show>
@@ -350,56 +394,135 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
 
 function PermissionGroup(props: {
   busy: MacPermissionId | null;
+  resetting: MacPermissionId | null;
   permissions: ComputerUseState["permissions"];
   stillMissing: ReadonlySet<MacPermissionId>;
   onOpen: (permission: MacPermissionId) => Promise<void>;
+  onReset: (permission: MacPermissionId) => Promise<void>;
 }) {
-  const { t } = useText();
   return (
     <ItemGroup class="settings-modal-card computer-use-card computer-use-permission-list">
       <For each={props.permissions}>
-        {(permission) => {
-          const details = PERMISSION_DETAILS[permission.id];
-          const PermissionIcon = details.icon;
-          return (
-            <Item class="settings-modal-row computer-use-row">
-              <ItemMedia class="computer-use-permission-icon">
-                <PermissionIcon aria-hidden="true" />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>{t(details.title)}</ItemTitle>
-                <ItemDescription>{t(details.description)}</ItemDescription>
-                <Show when={!permission.granted && props.stillMissing.has(permission.id)}>
-                  <ItemDescription class="computer-use-still-missing">{t(details.stillMissing)}</ItemDescription>
-                </Show>
-              </ItemContent>
-              <ItemActions>
-                <Show when={permission.granted}>
-                  <Badge variant="success-light">
-                    <CircleCheck aria-hidden="true" />
-                    {t("computerUse.granted")}
-                  </Badge>
-                </Show>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class={permission.granted ? undefined : "computer-use-grant"}
-                  loading={props.busy === permission.id}
-                  loadingLabel={t("computerUse.opening")}
-                  disabled={props.busy !== null}
-                  aria-label={t(permission.granted ? "computerUse.manageLabel" : "computerUse.grantLabel", {
-                    permission: t(details.title),
-                  })}
-                  onClick={() => void props.onOpen(permission.id)}
-                >
-                  {permission.granted ? t("computerUse.manage") : t("computerUse.grant")}
-                </Button>
-              </ItemActions>
-            </Item>
-          );
-        }}
+        {(permission) => (
+          <MacPermissionRow
+            permission={permission}
+            busy={props.busy === permission.id}
+            resetting={props.resetting === permission.id}
+            disabled={props.busy !== null || props.resetting !== null}
+            stillMissing={props.stillMissing.has(permission.id)}
+            onOpen={(id) => void props.onOpen(id)}
+            onReset={(id) => void props.onReset(id)}
+          />
+        )}
       </For>
     </ItemGroup>
+  );
+}
+
+export function MacPermissionRow(props: {
+  permission: ComputerUseState["permissions"][number];
+  busy: boolean;
+  resetting?: boolean | undefined;
+  disabled: boolean;
+  stillMissing: boolean;
+  onOpen: (permission: MacPermissionId) => void;
+  onReset?: ((permission: MacPermissionId) => void) | undefined;
+}) {
+  const { t } = useText();
+  const details = () => PERMISSION_DETAILS[props.permission.id];
+  const stillMissing = () => (props.stillMissing ? t(details().stillMissing) : undefined);
+  const newName = () =>
+    props.permission.id === "accessibility" ? t("computerUse.permission.accessibility.newName") : undefined;
+  const resetHandler = () => {
+    const handler = props.onReset;
+    return handler ? () => handler(props.permission.id) : undefined;
+  };
+  return (
+    <PermissionRow
+      icon={details().icon}
+      title={t(details().title)}
+      description={t(details().description)}
+      stillMissing={stillMissing()}
+      stillMissingDetail={newName()}
+      granted={props.permission.granted}
+      busy={props.busy}
+      resetting={props.resetting}
+      disabled={props.disabled}
+      onOpen={() => props.onOpen(props.permission.id)}
+      onReset={resetHandler()}
+    />
+  );
+}
+
+export function PermissionRow(props: {
+  icon: typeof Monitor;
+  title: string;
+  description: string;
+  stillMissing?: string | undefined;
+  stillMissingDetail?: string | undefined;
+  granted: boolean;
+  busy: boolean;
+  resetting?: boolean | undefined;
+  disabled: boolean;
+  onOpen: () => void;
+  onReset?: (() => void) | undefined;
+}) {
+  const { t } = useText();
+  const grantClass = () => (props.granted ? undefined : "computer-use-grant");
+  const actionLabel = () =>
+    t(props.granted ? "computerUse.manageLabel" : "computerUse.grantLabel", { permission: props.title });
+  const action = () => (props.granted ? t("computerUse.manage") : t("computerUse.grant"));
+  return (
+    <Item class="settings-modal-row computer-use-row">
+      <ItemMedia class="computer-use-permission-icon">
+        <Dynamic component={props.icon} aria-hidden="true" />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{props.title}</ItemTitle>
+        <ItemDescription>{props.description}</ItemDescription>
+        <Show when={!props.granted && props.stillMissing}>
+          {(message) => (
+            <>
+              <ItemDescription class="computer-use-still-missing">{message()}</ItemDescription>
+              <Show when={props.stillMissingDetail}>{(detail) => <ItemDescription>{detail()}</ItemDescription>}</Show>
+            </>
+          )}
+        </Show>
+      </ItemContent>
+      <ItemActions>
+        <Show when={props.granted}>
+          <Badge variant="success-light">
+            <CircleCheck aria-hidden="true" />
+            {t("computerUse.granted")}
+          </Badge>
+        </Show>
+        <Show when={!props.granted && Boolean(props.stillMissing && props.onReset)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            loading={props.resetting}
+            disabled={props.disabled}
+            onClick={() => props.onReset?.()}
+          >
+            <RotateCcw aria-hidden="true" />
+            {t("computerUse.help.resetEntry")}
+          </Button>
+        </Show>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class={grantClass()}
+          loading={props.busy}
+          loadingLabel={t("computerUse.opening")}
+          disabled={props.disabled}
+          aria-label={actionLabel()}
+          onClick={() => props.onOpen()}
+        >
+          {action()}
+        </Button>
+      </ItemActions>
+    </Item>
   );
 }
