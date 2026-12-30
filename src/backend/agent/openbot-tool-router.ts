@@ -5281,9 +5281,21 @@ export class OpenBotToolRouter {
     return (
       this.#isPersonChat(agentId, threadId) &&
       deliveries.every(({ delivery, workflowRunReport }) =>
-        this.#isOwnMessage(workflowRunReport?.requestId ?? delivery.id),
+        workflowRunReport
+          ? this.#ownTurnOfMessage(agentId, workflowRunReport.requestId)
+          : this.#isOwnMessage(delivery.id),
       )
     );
+  }
+
+  #ownTurnOfMessage(agentId: string, deliveryId: string | undefined): boolean {
+    const turnId = deliveryId && this.#mailbox.getDelivery(deliveryId)?.delivery.turnId;
+    if (!turnId) return false;
+    const deliveries = [
+      ...this.#mailbox.findDeliveriesByTurn(agentId, turnId),
+      ...this.#mailbox.completedDeliveriesOfTurn(agentId, turnId),
+    ];
+    return deliveries.length > 0 && deliveries.every(({ delivery }) => this.#isOwnMessage(delivery.id));
   }
 
   #isOwnMessage(deliveryId: string): boolean {
