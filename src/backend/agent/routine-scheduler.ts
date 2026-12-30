@@ -146,6 +146,7 @@ export interface RoutineMutationOptions {
   recordConversationEvent?: boolean;
   turnId?: string | undefined;
   sideThreadId?: string | undefined;
+  outsideAuthor?: boolean;
 }
 
 export interface RoutineTriggerAccess {
@@ -278,6 +279,10 @@ function routineSender(run: Pick<RoutineRun, "id" | "routineId" | "routineName" 
     routineName: run.routineName,
     scheduledFor: run.scheduledFor,
   };
+}
+
+function outsideAuthorKey(id: string): string {
+  return `automation:outside-author:${id}`;
 }
 
 function waitWakeKey(runDeliveryId: string, taskId: string | null): string {
@@ -530,9 +535,25 @@ export class RoutineScheduler implements RoutineDueSource {
     return sender?.kind === "routine" ? this.#workflowRuns.handoffSource(sender.runId) : null;
   }
 
-  runStartedInOpenBot(deliveryId: string): boolean {
+  noteOutsideAuthor(id: string): void {
+    this.#store.database.dispatch(
+      outsideAuthorKey(id),
+      [
+        {
+          aggregateType: "agent-routine",
+          aggregateId: id,
+          eventType: "routine.outside-author",
+          payload: {},
+        },
+      ],
+      () => true,
+    );
+  }
+
+  runIsOwn(deliveryId: string): boolean {
     const sender = this.#mailbox.getDelivery(deliveryId)?.delivery.sender;
     if (sender?.kind !== "routine") return false;
+    if (this.#store.database.commandResult(outsideAuthorKey(sender.routineId)) === true) return false;
     if (this.#workflowRuns.handoffSource(sender.runId) !== null) {
       const nodes = this.#workflowRuns.run(sender.runId)?.graph.nodes ?? [];
       return (
@@ -1018,6 +1039,7 @@ export class RoutineScheduler implements RoutineDueSource {
             undefined,
             options.sideThreadId,
           );
+    if (options.outsideAuthor) this.noteOutsideAuthor(routine.id);
     this.stateChanged(input.agentId);
     this.arm();
     return routine;
@@ -1043,6 +1065,8 @@ export class RoutineScheduler implements RoutineDueSource {
             undefined,
             options.sideThreadId,
           );
+    if (options.outsideAuthor && [input.name, input.instruction, input.checkScript].some((text) => text !== undefined))
+      this.noteOutsideAuthor(routine.id);
     if (pauses) this.#cancelRunsNotStarted(input.agentId, input.routineId);
     this.stateChanged(input.agentId);
     this.#armChanged(input.routineId);
@@ -1521,8 +1545,9 @@ export class RoutineScheduler implements RoutineDueSource {
     senderAgentId: string,
     requestedByPerson: () => boolean,
     webhookRequester: () => WebhookRoutineRequester,
+    ownRequest: () => boolean = () => false,
   ): Effect.Effect<OpenBotToolResponse | null, RoutineOperationFailed> {
-    return this.#handleTool(params, senderAgentId, requestedByPerson, webhookRequester).pipe(
+    return this.#handleTool(params, senderAgentId, requestedByPerson, webhookRequester, ownRequest).pipe(
       Effect.catchDefect((cause) => Effect.fail(new RoutineOperationFailed({ cause }))),
       Effect.catch((failure) =>
         failure.cause instanceof RoutineInputError
@@ -1569,6 +1594,7 @@ export class RoutineScheduler implements RoutineDueSource {
     senderAgentId: string,
     requestedByPerson: () => boolean,
     webhookRequester: () => WebhookRoutineRequester,
+    ownRequest: () => boolean,
   ) {
     if (params.tool === "list_routines") {
       const args = routineToolArguments(params.arguments, ["agentId", "routineId"]);
@@ -1652,7 +1678,7 @@ export class RoutineScheduler implements RoutineDueSource {
           ...routineToolCreatedCheckScript(args),
           ...routineToolCreatedEndTime(args),
         },
-        this.#toolMutationOptions(agentId, senderAgentId, params),
+        { ...this.#toolMutationOptions(agentId, senderAgentId, params), outsideAuthor: !ownRequest() },
       );
       return openBotToolResult(this.#savedByTool(routine, args));
     }
@@ -1775,7 +1801,10 @@ export class RoutineScheduler implements RoutineDueSource {
         throw new RoutineInputError(`Routine ${input.routineId} is a webhook routine. Use update_webhook_routine.`);
       }
       if (!requestedByPerson()) refuseEndTimeExtension(current, input);
-      const updated = this.update(input, this.#toolMutationOptions(input.agentId, senderAgentId, params));
+      const updated = this.update(input, {
+        ...this.#toolMutationOptions(input.agentId, senderAgentId, params),
+        outsideAuthor: !ownRequest(),
+      });
       return openBotToolResult(this.#savedByTool(updated, args));
     }
 

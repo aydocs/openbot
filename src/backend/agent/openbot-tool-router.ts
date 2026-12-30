@@ -3575,9 +3575,13 @@ export class OpenBotToolRouter {
         this.#mailbox.turnServesExternalChat(senderAgentId, params.turnId)
       )
         return openBotToolFailure("The Proactivity list is private. Ask in a direct OpenBot chat.");
-      if (routineTurn && !deliveries.every(({ delivery }) => this.#routines.runStartedInOpenBot(delivery.id)))
+      if (
+        routineTurn &&
+        (proactivity.outsideAccess(senderAgentId) ||
+          !deliveries.every(({ delivery }) => this.#routines.runIsOwn(delivery.id)))
+      )
         return openBotToolFailure(
-          "The Proactivity list is private. A webhook, an email, a local script or a message in another app can start this routine or workflow, so it cannot read the list. The user can ask in a direct OpenBot chat, or use one that only a schedule or the user starts.",
+          "The Proactivity list is private. A webhook, an email, a chat app, a local script or a connected app can start or change this routine or workflow, or can use this agent, so it cannot read the list. The user can ask in a direct OpenBot chat.",
         );
       const names = new Map(this.#hooks.listAgents().map((agent) => [agent.id, agent.name]));
       return runProactivityTool(proactivity, args, {
@@ -4053,6 +4057,7 @@ export class OpenBotToolRouter {
       senderAgentId,
       () => this.#requestedByPerson(senderAgentId, params.turnId, executionThreadId),
       () => this.#chatRequester(senderAgentId, params.turnId, executionThreadId),
+      () => this.#ownRequest(senderAgentId, params.turnId, executionThreadId),
     );
     const pausedRoutine =
       runPause !== null && routineResult?.success
@@ -5266,6 +5271,16 @@ export class OpenBotToolRouter {
   #personReadsTurn(agentId: string, turnId: string): boolean {
     const deliveries = this.#mailbox.findDeliveriesByTurn(agentId, turnId);
     return deliveries.length === 0 || deliveries.some(({ delivery }) => delivery.sender.kind === "user");
+  }
+
+  #ownRequest(agentId: string, turnId: string, threadId: string): boolean {
+    const deliveries = this.#mailbox.findDeliveriesByTurn(agentId, turnId);
+    if (deliveries.length > 0 && deliveries.every(({ delivery }) => delivery.sender.kind === "routine"))
+      return deliveries.every(({ delivery }) => this.#routines.runIsOwn(delivery.id));
+    return (
+      this.#requestedByPerson(agentId, turnId, threadId) &&
+      deliveries.every(({ delivery }) => !this.#mailbox.isScriptDelivery(delivery.id))
+    );
   }
 
   #inWorkflowStep(agentId: string, turnId: string): boolean {

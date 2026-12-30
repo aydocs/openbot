@@ -846,11 +846,20 @@ The `proactivity_items` tool (`src/backend/agent/proactivity-tools.ts`) lists, c
 snoozes items from a chat. The primary agent gets the items of all agents of that person. Another
 agent gets its own items. The host refuses the tool in a shared chat and when Proactivity is off.
 A routine run or a workflow step has no person as its sender. It gets the list of the person at the host
-(`HostService.localPersonId`), only when no other person can read the agent, and it can only list. A schedule
-or a person in OpenBot must start the run (`RoutineScheduler.runStartedInOpenBot`): a run that a webhook, an
-email, GitHub, a chat app or a local script starts has outside text in its input and can answer that person, so
-the host refuses it. A workflow can use the saved output of an earlier run again. The host thus refuses each run
-of a workflow that has such a trigger or a saved run from one. The run can send the items on, for example in a workflow output to Slack.
+(`HostService.localPersonId`), only when no other person can read the agent, and it can only list. Three more
+rules keep people and apps outside OpenBot from the list:
+
+- **Start:** a schedule or a person in OpenBot starts the run (`RoutineScheduler.runIsOwn`). A run that a
+  webhook, an email, GitHub, a chat app or a local script starts has outside text in its input. A workflow can
+  use the saved output of an earlier run again, so the host refuses each run of a workflow that has such a
+  trigger or a saved run from one.
+- **Author:** when a connected app, a local script, or a turn that no person in OpenBot asked for creates a
+  routine or changes its text, the host saves a mark (`automation:outside-author:<id>`) and refuses its runs.
+  The mark stays until the routine is deleted. Routines from before this rule have no mark.
+- **Access:** no OpenBot MCP client and no linked server can use the agent, and the agent does not allow local
+  scripts (`FollowUpSources.outsideAccess`). A grant that the host cannot read counts as access.
+
+The run can send the items on, for example in a workflow output to Slack.
 
 `FollowUps.observe` reports each action with no item text (`src/backend/follow-ups/activity.ts`). The
 main process sends `system_proactivity` only for the list of the server owner.

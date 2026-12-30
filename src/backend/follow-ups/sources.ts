@@ -60,6 +60,7 @@ export interface FollowUpSources {
   canChat(memberId: string, agentId: string): boolean;
   soleViewer?(memberId: string, agentId: string): boolean;
   localPerson?(): string;
+  outsideAccess?(agentId: string): boolean;
   canUseConnectors(memberId: string): boolean;
   owner?(memberId: string): boolean;
   canManage?(memberId: string, agentId: string): boolean;

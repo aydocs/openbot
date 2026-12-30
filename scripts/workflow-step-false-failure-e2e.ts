@@ -482,7 +482,6 @@ try {
       initialMessage: "Hello.",
     }),
   );
-  await runCauseEffect(agents.updateAgent({ agentId: planner.id, allowAutomation: true }));
   const plannerIdle = () =>
     waitFor("the planner to be idle", async () =>
       mailbox.unresolvedDeliveries().every(({ delivery }) => delivery.recipientAgentId !== planner.id),
@@ -560,12 +559,84 @@ try {
     });
     return callFrom(() => runCauseEffect(agents.routineRecords.receiveWebhook(owner, saved.id, webhookEvent())));
   };
-  const scriptRun = () =>
-    callFrom(() =>
-      runCauseEffect(
-        agents.runRoutineFromAutomation({ agentId: planner.id, routineId: routine.id, payload: "A new request." }),
+  const scriptRun = async () => {
+    await runCauseEffect(agents.updateAgent({ agentId: planner.id, allowAutomation: true }));
+    const answers = {
+      script: await callFrom(() =>
+        runCauseEffect(
+          agents.runRoutineFromAutomation({ agentId: planner.id, routineId: routine.id, payload: "A new request." }),
+        ),
       ),
+      scriptAccess: await runByHand("manual"),
+    };
+    await runCauseEffect(agents.updateAgent({ agentId: planner.id, allowAutomation: false }));
+    return answers;
+  };
+  const connectedApp = async (grant: object) => {
+    const folder = join(store.mcpRoot, "grants");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "app.json"), JSON.stringify(grant));
+    const answers = [await runByHand("manual"), await runRoutine()];
+    await rm(folder, { recursive: true });
+    return answers;
+  };
+  const appGrant = {
+    name: "app",
+    agentIds: [planner.id],
+    actions: ["workflows"],
+    resourceIds: [],
+    runsPerHour: 10,
+    expiresAt: null,
+  };
+  const inDiscord = (text: string) => {
+    const { connectionId } = agents.messaging.store.ensureConnection("discord", "guild-e2e", "OpenBot e2e");
+    const platformMessageId = crypto.randomUUID();
+    return runCauseEffect(
+      agents.messaging.receive({
+        connectionId,
+        agentId: planner.id,
+        platformChannelId: "channel-e2e",
+        threadKey: "channel-e2e",
+        isDirect: false,
+        title: "#general",
+        text,
+        sourcePaths: [],
+        origin: { authorId: "author-e2e", authorName: "Sam", platformMessageId },
+        idempotencyKey: platformMessageId,
+      }),
     );
+  };
+  const inOpenBot = (text: string) => runCauseEffect(agents.sendMessage({ agentId: planner.id, text }));
+  const toolIn = async (ask: (text: string) => Promise<unknown>, tool: string, args: Record<string, string>) => {
+    await plannerIdle();
+    const before = toolLogs().length;
+    await ask(callText(tool, args));
+    const { result } = await waitFor(`the answer of ${tool}`, async () => toolLogs()[before]);
+    await plannerIdle();
+    assert.ok(result?.success, JSON.stringify(result));
+    return JSON.parse(result.contentItems[0]?.text ?? "null");
+  };
+  const changedIn = async (ask: (text: string) => Promise<unknown>) => {
+    const made = agents.createRoutine({
+      agentId: planner.id,
+      name: `Items ${crypto.randomUUID()}`,
+      instruction: "Say hello.",
+      active: true,
+      timezone: "UTC",
+      schedule: { kind: "daily", time: "03:00" },
+    });
+    await toolIn(ask, "update_routine", {
+      agentId: planner.id,
+      routineId: made.id,
+      instruction: "List my open Proactivity items.",
+    });
+    agents.updateRoutine({
+      agentId: planner.id,
+      routineId: made.id,
+      instruction: callText("proactivity_items", list),
+    });
+    return callFrom(() => runCauseEffect(agents.testRoutine({ agentId: planner.id, routineId: made.id })));
+  };
   const webhookRuns = async () => {
     const workflowId = await itemsWorkflow("webhook");
     assert.ok(workflows);
@@ -656,13 +727,38 @@ try {
     ...(await webhookRuns()),
     workflowTrigger: await runTrigger(),
     routine: await webhookRoutineRun(),
-    script: await scriptRun(),
+    ...(await scriptRun()),
     gitHubTest: await stepAfterGitHubTest(),
   };
   pass(
     "A run that starts outside OpenBot, or uses the output of one again, does not read the list",
-    Object.values(outside).every(({ success, text }) => !success && text.includes("message in another app can start")),
+    Object.values(outside).every(({ success, text }) => !success && text.includes("a connected app can start")),
     JSON.stringify(outside),
+  );
+  const reachable = {
+    app: await connectedApp(appGrant),
+    linkedServer: await connectedApp({ ...appGrant, agentIds: [], allAgents: true }),
+    unreadableGrant: await connectedApp({ name: "app" }),
+    changedInDiscord: await changedIn(inDiscord),
+  };
+  pass(
+    "A run that a connected app can start, or a routine that a message in a chat app changed, does not read the list",
+    Object.values(reachable)
+      .flat()
+      .every(({ success, text }) => !success && text.includes("a connected app can start")),
+    JSON.stringify(reachable),
+  );
+  const own = {
+    changedInOpenBot: await changedIn(inOpenBot),
+    otherAgentsApp: await connectedApp({ ...appGrant, agentIds: [agent.id] }),
+    endedApp: await connectedApp({ ...appGrant, expiresAt: "2026-01-01T00:00:00.000Z" }),
+  };
+  pass(
+    "A routine that a person asked the agent to change reads the list, also when an app has access only to another agent",
+    Object.values(own)
+      .flat()
+      .every(({ success }) => success),
+    JSON.stringify(own),
   );
   const change = await runByHand("manual", { action: "dismiss", ids: ["item"] });
   pass(

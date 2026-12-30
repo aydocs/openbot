@@ -8,7 +8,7 @@ import { type OpenBotToolResponse, openBotToolFailure, openBotToolResult } from 
 
 export const PROACTIVITY_TOOL = "proactivity_items";
 
-export type AgentProactivity = Pick<FollowUps, "agentItems" | "localPerson" | "controls" | "change">;
+export type AgentProactivity = Pick<FollowUps, "agentItems" | "localPerson" | "outsideAccess" | "controls" | "change">;
 
 export const PROACTIVITY_TOOL_DESCRIPTION =
   "List and tidy the user's private Proactivity items: deadlines, replies, ideas and meetings. done, dismiss and snooze need ids; snooze also needs until, a local time such as 2027-01-15T09:00.";

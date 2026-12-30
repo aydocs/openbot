@@ -1228,6 +1228,10 @@ export class FollowUps implements RoutineDueSource {
     return memberId !== undefined && this.options.sources?.active(memberId) ? memberId : undefined;
   }
 
+  outsideAccess(agentId: string): boolean {
+    return this.options.sources?.outsideAccess?.(agentId) === true;
+  }
+
   agentItems(
     memberId: string,
     agentId: string,
