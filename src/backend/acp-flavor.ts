@@ -1438,7 +1438,7 @@ export function shownFailureDetail(text: string, limit = FAILURE_DETAIL_LIMIT): 
 }
 
 const ABSOLUTE_FILE_PATH =
-  /(?<![\w:/.~-])(?:[A-Za-z]:\\(?:[^\\/:"'`\r\n]+[\\/])+|\/(?:[^\s\\/:"'`]+[\\/])+)([^\s\\/:"'`]+)/gu;
+  /(?<![\w:/.~-])(?:[A-Za-z]:[\\/]+(?:[^\s\\/:"'`]+(?:(?<![,;]) [^\\/:"'`,;]*\\+|[\\/]+))+|\/(?:[^\s\\/:"'`]+[\\/])+)([^\s\\/:"'`]+)/gu;
 
 export function withoutFolderPaths(text: string): string {
   return text.replace(ABSOLUTE_FILE_PATH, "$1");

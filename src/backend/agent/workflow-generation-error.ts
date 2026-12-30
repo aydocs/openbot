@@ -5,7 +5,8 @@ import { redactText } from "@openbot/logging";
 import { type CauseCode, classifyFailure, isForbiddenReply } from "@openbot/telemetry";
 import { shownFailureDetail, withoutFolderPaths } from "../acp-flavor";
 import { AgentProcessExitError, type AgentProvider, ProviderStoppedError } from "../agent-client";
-import { AppServerError } from "../app-server-client";
+import { AppServerError, CODEX_CLEAN_EXIT } from "../app-server-client";
+import { PiProcessClosedError, PiReplyError } from "../pi-rpc";
 import { ProviderReportedError } from "./profile-generation";
 import { isSpentBalanceDiagnostic } from "./provider-diagnostics";
 
@@ -32,7 +33,10 @@ export function workflowGenerationError(
   const said = reported instanceof Error ? providerText(reported, redact) : "";
   const ownText = isFixedSourceText(said);
   const reason = turnFailed && !ownText ? shortReason(said) : null;
-  if (!ownText && (failure instanceof AppServerError || failure instanceof RequestError))
+  if (
+    !ownText &&
+    (failure instanceof AppServerError || failure instanceof RequestError || failure instanceof PiReplyError)
+  )
     return startRefusal(failure, said);
   const refusal = providerRefusal(failure?.cause, reason);
   if (refusal) return refusal;
@@ -58,6 +62,8 @@ function neverStarted(failure: Error | null): boolean {
   return (
     failure instanceof AgentProcessExitError ||
     failure instanceof ProviderStoppedError ||
+    failure instanceof PiProcessClosedError ||
+    failure?.message === CODEX_CLEAN_EXIT ||
     (failure !== null &&
       "syscall" in failure &&
       typeof failure.syscall === "string" &&
