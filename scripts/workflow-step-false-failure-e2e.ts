@@ -473,11 +473,31 @@ try {
       .deliveries.every((delivery) => !["queued", "starting", "running"].includes(delivery.status)),
   );
 
-  const callFrom = async (start: () => Promise<unknown>, earlierCalls = 0) => {
-    const before = toolLogs().length + earlierCalls;
+  const planner = await runCauseEffect(
+    agents.createAgent({
+      name: "Planner",
+      description: "Planner reports the open items.",
+      avatarSeed: "planner",
+      avatarHue: null,
+      initialMessage: "Hello.",
+    }),
+  );
+  const plannerIdle = () =>
+    waitFor("the planner to be idle", async () =>
+      mailbox.unresolvedDeliveries().every(({ delivery }) => delivery.recipientAgentId !== planner.id),
+    );
+  const callFrom = async (start: () => Promise<unknown>) => {
+    await plannerIdle();
+    const before = toolLogs().length;
     await start();
-    const { result } = await waitFor("the answer of proactivity_items", async () => toolLogs()[before]);
-    return { success: result?.success === true, text: result?.contentItems[0]?.text ?? "" };
+    const answer = await waitFor("the answer of proactivity_items", async () =>
+      toolLogs()
+        .slice(before)
+        .map(({ result }) => ({ success: result?.success === true, text: result?.contentItems[0]?.text ?? "" }))
+        .find(({ text }) => text.startsWith('{"agents":"own"') || text.includes("Proactivity")),
+    );
+    await plannerIdle();
+    return answer;
   };
   const list = { action: "list" };
   const callText = (tool: string, args: { action: string; ids?: string[] } | Record<string, string>) =>
@@ -500,7 +520,7 @@ try {
               id: "select",
               kind: "agent",
               at: { x: 300, y: 0 },
-              fields: { agentId: agent.id, task: callText("proactivity_items", args), runIn },
+              fields: { agentId: planner.id, task: callText("proactivity_items", args), runIn },
             },
           ],
           edges: [{ id: "start-select", from: "start", to: "select", type: "text" }],
@@ -529,7 +549,7 @@ try {
     };
   };
   const webhookRoutineRun = async () => {
-    const owner = { kind: "agent" as const, id: agent.id };
+    const owner = { kind: "agent" as const, id: planner.id };
     const saved = agents.routineRecords.save(owner, undefined, {
       name: "Outside items",
       instruction: callText("proactivity_items", list),
@@ -562,7 +582,7 @@ try {
   proactivity.hasPerson = true;
   agents.followUps.status(HOST_PERSON, { ...defaultFollowUpPreferences("Asia/Tokyo"), revision: 1 });
   const routine = agents.createRoutine({
-    agentId: agent.id,
+    agentId: planner.id,
     name: "Open items",
     instruction: callText("proactivity_items", list),
     active: true,
@@ -570,9 +590,9 @@ try {
     schedule: { kind: "daily", time: "03:00" },
   });
   const runRoutine = () =>
-    callFrom(() => runCauseEffect(agents.testRoutine({ agentId: agent.id, routineId: routine.id })));
+    callFrom(() => runCauseEffect(agents.testRoutine({ agentId: planner.id, routineId: routine.id })));
   const askAgent = async (tool: string, args: Record<string, string>) =>
-    callFrom(() => runCauseEffect(agents.sendMessage({ agentId: agent.id, text: callText(tool, args) })), 1);
+    callFrom(() => runCauseEffect(agents.sendMessage({ agentId: planner.id, text: callText(tool, args) })));
   const reads = {
     chat: await runByHand("manual"),
     thread: await runByHand("manual", list, "thread"),
