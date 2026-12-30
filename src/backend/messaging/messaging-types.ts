@@ -104,6 +104,7 @@ export interface InboundMessage {
   isDirect: boolean;
   requiresLink: boolean;
   mentioned?: boolean;
+  fromLinkedNumber?: boolean;
   authorId: string;
   text: string;
   mentionedUserIds: string[];

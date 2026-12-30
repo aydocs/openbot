@@ -98,6 +98,7 @@ export interface MessagingOrigin {
   platformMessageId: string;
   mergedMessageIds?: string[];
   mentioned?: boolean;
+  fromLinkedNumber?: boolean;
   replyTo?: { authorName: string; text: string; sentAt: string };
 }
 
@@ -7360,6 +7361,7 @@ function isMessagingOrigin(value: unknown): value is MessagingOrigin {
     (value.mergedMessageIds === undefined ||
       (Array.isArray(value.mergedMessageIds) && value.mergedMessageIds.every(isString))) &&
     (value.mentioned === undefined || typeof value.mentioned === "boolean") &&
+    (value.fromLinkedNumber === undefined || typeof value.fromLinkedNumber === "boolean") &&
     (value.replyTo === undefined ||
       (isRecord(value.replyTo) &&
         isString(value.replyTo.authorName) &&
