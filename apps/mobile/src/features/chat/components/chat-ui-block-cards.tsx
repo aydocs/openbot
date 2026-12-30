@@ -473,7 +473,14 @@ export function ChatConfirmPrompt({
               {t("mobile.chat.question.confirmAction", { action: confirming.label })}
             </Typography>
             <View className="flex-row flex-wrap justify-end gap-2">
-              <Button size="sm" variant="ghost" className="rounded-full" onPress={() => showConfirmStep(undefined)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="rounded-full"
+                onPress={() => {
+                  if (!isDoubleTap()) showConfirmStep(undefined);
+                }}
+              >
                 <Button.Label>{t("common.cancel")}</Button.Label>
               </Button>
               <Button
