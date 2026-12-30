@@ -1,4 +1,4 @@
-import { installedCliFailed, providerCliSource } from "@openbot/contracts/cli-version";
+import { installedCliKnown, providerCliSource } from "@openbot/contracts/cli-version";
 import {
   type AcpRegistryEntry,
   type AcpRegistryInstallInput,
@@ -343,7 +343,7 @@ export function providerRows(
       const runtime =
         raw &&
         agent &&
-        (installedCliFailed(agent, raw) ||
+        (installedCliKnown(agent, raw) ||
           ((raw.phase === "ready" || raw.phase === "not-downloaded") &&
             (agent.state === "available" || agent.state === "sign-in-required") &&
             (providerCliSource(agent, raw) === "system" || (raw.phase === "not-downloaded" && !raw.availableVersion))))
@@ -357,6 +357,7 @@ export function providerRows(
         runtime: managed && runtime ? { ...runtime, provider: managed } : undefined,
         updatable: Boolean(
           runtime &&
+            !(raw?.phase === "not-downloaded" && agent?.state === "checking") &&
             (runtime.phase === "ready" || (runtime.phase === "not-downloaded" && runtime.version !== null)) &&
             availableVersion !== null &&
             availableVersion !== runtime.version,

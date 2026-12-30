@@ -26,13 +26,13 @@ export function providerCliSource(
     : undefined;
 }
 
-export function installedCliFailed(
+export function installedCliKnown(
   agent: Pick<AgentProviderStatus, "state" | "version" | "cliSource" | "cliIncomplete">,
   runtime: Pick<ProviderRuntimeStatus, "phase">,
 ): boolean {
   return (
     runtime.phase === "not-downloaded" &&
-    agent.state === "error" &&
+    (agent.state === "error" || agent.state === "checking") &&
     agent.version !== null &&
     agent.cliSource !== "managed" &&
     agent.cliIncomplete !== true
