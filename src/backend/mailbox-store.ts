@@ -41,7 +41,6 @@ import { QueueEditRejectedError } from "@openbot/contracts/team-protocol/queue-e
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, redactText } from "@openbot/logging";
 import { Effect, Result, Schema } from "effect";
-import { isMcpTaskSender } from "./agent/mcp-task-access";
 import { onlyAcknowledgesRequest } from "./agent/plan-continuation";
 import { answerTurnIds, earlierRunTurnIds } from "./agent/routine-run-answer";
 import { isRoutineRunOutcome, type RoutineRunOutcome } from "./agent/routine-run-outcome";
@@ -106,7 +105,6 @@ export interface TurnTrace {
   origins: MessagingOrigin[];
   routineDeliveryIds: string[];
   untraced: boolean;
-  fromApp: boolean;
 }
 
 export interface MessagingMergeInput {
@@ -3844,7 +3842,7 @@ export class MailboxStore {
     const sourceTurnIds = this.#sourceTurnIds();
     const messages = this.#messagesById();
     const seen = new Set<string>();
-    const trace: TurnTrace = { origins: [], routineDeliveryIds: [], untraced: false, fromApp: false };
+    const trace: TurnTrace = { origins: [], routineDeliveryIds: [], untraced: false };
     const collect = (agent: string, turn: string, activeOnly: boolean): void => {
       const key = `${agent}:${turn}`;
       if (seen.has(key)) return;
@@ -3864,7 +3862,6 @@ export class MailboxStore {
           continue;
         }
         const origin = message.messaging ?? message.messagingReturn;
-        if (message.fromScript || isMcpTaskSender(message.senderMember?.id ?? "")) trace.fromApp = true;
         if (origin) trace.origins.push(structuredClone(origin));
         else if (message.sender.kind === "routine") trace.routineDeliveryIds.push(delivery.id);
         else if (message.sender.kind === "agent") {
