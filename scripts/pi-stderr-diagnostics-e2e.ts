@@ -150,9 +150,11 @@ try {
 
   const plainCrash = `${START_CRASH} ${KEY}\n${HARMLESS}\n`;
   const framedCrash = `${HARMLESS}\n${SOURCE_FRAME}\n${START_CRASH} ${KEY}\n      at <anonymous> (extension.ts:1:346)\n\nBun v1.4.4 (Linux x64)\n`;
+  const inspectedCrash = `${START_CRASH} ${KEY}\n    at extension.ts:1:1 {\n  status: 401,\n  error: {\n    type: "auth"\n  }\n}\n`;
   for (const [name, crash] of [
     ["crashedStart", plainCrash],
     ["crashedStartWithSourceFrame", framedCrash],
+    ["crashedStartWithErrorProperties", inspectedCrash],
   ] as const) {
     const crashFile = join(root, `${name}.txt`);
     await writeFile(crashFile, crash);

@@ -13,8 +13,8 @@ function lastCrashLine(record: string): string | null {
   return (
     record
       .split("\n")
-      .map((line) => line.trim())
-      .findLast((line) => CRASH_RECORD.test(line)) ?? null
+      .findLast((line) => CRASH_RECORD.test(line))
+      ?.trimEnd() ?? null
   );
 }
 
@@ -55,8 +55,8 @@ export function createDiagnosticStream(options: {
   }
 
   function emitRecord(record: string): void {
-    const plain = record.replace(ANSI_SEQUENCE, "").trim();
-    const message = options.redact(plain);
+    const plain = record.replace(ANSI_SEQUENCE, "");
+    const message = options.redact(plain.trim());
     if (!message) return;
     const crashLine = lastCrashLine(plain);
     options.emit(message, crashLine === null ? null : options.redact(crashLine));
