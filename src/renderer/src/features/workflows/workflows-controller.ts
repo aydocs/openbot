@@ -664,7 +664,7 @@ export function createWorkflowsController(
     } catch (error) {
       saving = undefined;
       settleOwnEvent(workflowId, false);
-      if (isWorkflowMissing(error)) {
+      if (isWorkflowMissing(error) && (await host.workflows.get(workflowId).then(() => false, isWorkflowMissing))) {
         const after = untrack(() => workflowAfter(workflowId));
         dropMissing(workflowId);
         sayMissing();
