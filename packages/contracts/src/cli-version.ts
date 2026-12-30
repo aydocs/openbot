@@ -28,13 +28,14 @@ export function providerCliSource(
 
 export function installedCliKnown(
   agent: Pick<AgentProviderStatus, "state" | "version" | "cliSource" | "cliIncomplete">,
-  runtime: Pick<ProviderRuntimeStatus, "phase">,
+  runtime: Pick<ProviderRuntimeStatus, "phase" | "availableVersion">,
 ): boolean {
   return (
     runtime.phase === "not-downloaded" &&
     (agent.state === "error" || agent.state === "checking") &&
     agent.version !== null &&
     agent.cliSource !== "managed" &&
-    agent.cliIncomplete !== true
+    agent.cliIncomplete !== true &&
+    (!runtime.availableVersion || olderVersion(agent.version, runtime.availableVersion))
   );
 }
