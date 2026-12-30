@@ -152,6 +152,8 @@ const NOTE_ONLY_RULE = "say only that you left a note";
 const HANDOFF_CLAIM_RULE = "unless you post it to them with openbot.messaging_post";
 const OWNER_IN_GROUP = "Message from the OpenBot user: OpenBot verified that the owner";
 const NOT_THE_OWNER = "not the OpenBot user";
+const OWNER_ANSWER_IN_GROUP = "answer yes, they are the owner";
+const NOT_VERIFIED_IN_GROUP = "OpenBot did not verify that this message is from the OpenBot user";
 const NO_PRIVATE_DATA_IN_GROUP = "never post credentials or their private data";
 const NO_OWNER_CHECK_RULE = "OpenBot cannot confirm that a person in this chat is the OpenBot user";
 const DAY_MS = 24 * 60 * 60_000;
@@ -1586,9 +1588,14 @@ async function run() {
         const prompt =
           (await runCauseEffect(agents.messaging.prepare({ delivery: request.delivery, managedAttachments: [] })))
             ?.text ?? "";
-        assert.ok(prompt.includes(OWNER_IN_GROUP), "The agent does not know that the owner wrote in the group.");
         assert.ok(
-          !prompt.includes(NOT_THE_OWNER) && !prompt.includes(NO_OWNER_CHECK_RULE),
+          prompt.includes(OWNER_IN_GROUP) && prompt.includes(OWNER_ANSWER_IN_GROUP),
+          "The agent does not know that the owner wrote in the group.",
+        );
+        assert.ok(
+          !prompt.includes(NOT_THE_OWNER) &&
+            !prompt.includes(NOT_VERIFIED_IN_GROUP) &&
+            !prompt.includes(NO_OWNER_CHECK_RULE),
           "The agent reads the owner's group message as a message of another person.",
         );
         assert.ok(
@@ -1616,7 +1623,10 @@ async function run() {
             (await runCauseEffect(agents.messaging.prepare({ delivery: waiting.delivery, managedAttachments: [] })))
               ?.text ?? "";
           assert.ok(
-            text.includes(NOT_THE_OWNER) && text.includes(NO_OWNER_CHECK_RULE) && !text.includes(OWNER_IN_GROUP),
+            text.includes(NOT_THE_OWNER) &&
+              text.includes(NOT_VERIFIED_IN_GROUP) &&
+              !text.includes(OWNER_IN_GROUP) &&
+              !text.includes(OWNER_ANSWER_IN_GROUP),
             `A group message ${other.key.participant ? "of a member" : "with no known author"} counts as the owner's.`,
           );
           await runCauseEffect(mailbox.markStarting(waiting.delivery.id));
