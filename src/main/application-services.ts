@@ -3874,6 +3874,7 @@ export async function createApplicationServices({
       canManage: (memberId, agentId) =>
         agentAccessRank(host.channelPersonAgentLevel(memberId, agentId)) >= agentAccessRank("manage"),
       soleViewer: (memberId, agentId) => host.agentChatSoleViewer(memberId, agentId),
+      localPerson: () => host.localPersonId(),
       canUseConnectors: (memberId) => host.personCanAdminister(memberId),
       mailboxes: () => emailHandle?.followUpMailboxes() ?? null,
       readMail: (ref, verifySender) => emailHandle?.checkFollowUp(ref, verifySender) ?? Effect.fail("unavailable"),

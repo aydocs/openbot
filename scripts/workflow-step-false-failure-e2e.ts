@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { defaultFollowUpPreferences } from "@openbot/contracts/follow-up-preferences";
 import { encodeHealthReadAnswer } from "@openbot/contracts/health";
 import {
   AGENT_PROVIDERS,
@@ -331,6 +332,8 @@ function startedTurns(): string[] {
 await writeFile(fakeCodex, FAKE_CODEX, { mode: 0o755 });
 let workflows: WorkflowsHandle | null = null;
 const askedCards: RequestId[] = [];
+const HOST_PERSON = "member-host";
+const proactivity = { hasPerson: false, soleViewer: true };
 const openServices = () => {
   const database = new OpenBotDatabase(userData);
   const store = new AgentStore(userData, home, database);
@@ -342,6 +345,17 @@ const openServices = () => {
     preferredProvider: "codex",
     offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
     timezone: () => "UTC",
+    followUpSources: {
+      active: (memberId) => proactivity.hasPerson && memberId === HOST_PERSON,
+      localPerson: () => HOST_PERSON,
+      canChat: () => true,
+      soleViewer: () => proactivity.soleViewer,
+      canUseConnectors: () => false,
+      mailboxes: () => null,
+      readMail: unused,
+      githubAvailable: () => false,
+      readPull: unused,
+    },
     approvalAutomation: {
       autoApproves: () => true,
       set: () => Effect.succeed({ defaultAutoApprove: true, autoApproveOverrides: {} }),
@@ -728,6 +742,105 @@ try {
     "An agent with no waiting channel message has no channel count",
     clearedRow !== undefined && !("queuedChannelMessages" in clearedRow),
     JSON.stringify(clearedRow),
+  );
+
+  const callFrom = async (start: () => Promise<unknown>) => {
+    const before = toolLogs().length;
+    await start();
+    const { result } = await waitFor("the answer of proactivity_items", async () => toolLogs()[before]);
+    return { success: result?.success === true, text: result?.contentItems[0]?.text ?? "" };
+  };
+  const proactivityStep = (
+    args: { action: string; ids?: string[] },
+    trigger: "manual" | "webhook",
+    runIn: "chat" | "thread" = "chat",
+  ) =>
+    callFrom(async () => {
+      assert.ok(workflows);
+      const created = await runCauseEffect(workflows.create({ title: "Open items" }));
+      const saved = await runCauseEffect(
+        workflows.saveGraph({
+          workflowId: created.summary.id,
+          baseRevision: created.revision,
+          graph: {
+            nodes: [
+              { id: "start", kind: "trigger", at: { x: 0, y: 0 }, fields: { trigger } },
+              {
+                id: "select",
+                kind: "agent",
+                at: { x: 300, y: 0 },
+                fields: {
+                  agentId: agent.id,
+                  task: `${READ_MARK} proactivity_items ${JSON.stringify(args)}`,
+                  runIn,
+                },
+              },
+            ],
+            edges: [{ id: "start-select", from: "start", to: "select", type: "text" }],
+            strokes: [],
+          },
+        }),
+      );
+      assert.ok(saved.ok);
+      const workflowId = created.summary.id;
+      if (trigger === "manual")
+        return runCauseEffect(workflows.startRun({ workflowId, requestId: crypto.randomUUID() }));
+      return runCauseEffect(
+        workflows.receiveWebhook({
+          workflowId,
+          nodeId: "start",
+          event: {
+            deliveryId: crypto.randomUUID(),
+            eventType: "request",
+            data: { text: "A new request." },
+            occurredAt: new Date().toISOString(),
+            receivedAt: new Date().toISOString(),
+          },
+        }),
+      );
+    });
+  const list = { action: "list" };
+  const noPerson = await proactivityStep(list, "manual");
+  pass(
+    "A workflow step does not read a Proactivity list when the host has no person",
+    !noPerson.success && noPerson.text.includes("is private") && !noPerson.text.includes("is off"),
+    noPerson.text,
+  );
+  proactivity.hasPerson = true;
+  agents.followUps.status(HOST_PERSON, { ...defaultFollowUpPreferences("Asia/Tokyo"), revision: 1 });
+  const routine = agents.createRoutine({
+    agentId: agent.id,
+    name: "Open items",
+    instruction: `${READ_MARK} proactivity_items ${JSON.stringify(list)}`,
+    active: true,
+    timezone: "UTC",
+    schedule: { kind: "daily", time: "03:00" },
+  });
+  const runRoutine = () =>
+    callFrom(() => runCauseEffect(agents.testRoutine({ agentId: agent.id, routineId: routine.id })));
+  const reads = {
+    chat: await proactivityStep(list, "manual"),
+    thread: await proactivityStep(list, "manual", "thread"),
+    webhook: await proactivityStep(list, "webhook"),
+    routine: await runRoutine(),
+  };
+  pass(
+    "A workflow step and a routine read the Proactivity list of the person at the host (#46083)",
+    Object.values(reads).every(({ success, text }) => success && text.includes('"timezone":"Asia/Tokyo"')),
+    JSON.stringify(reads),
+  );
+  const change = await proactivityStep({ action: "dismiss", ids: ["item"] }, "manual");
+  pass(
+    "A workflow step cannot change a Proactivity item",
+    !change.success && change.text.includes("can only list"),
+    change.text,
+  );
+  proactivity.soleViewer = false;
+  const shared = [await proactivityStep(list, "manual"), await runRoutine()];
+  pass(
+    "A workflow step and a routine do not read the list in a chat that other people can read",
+    shared.every(({ success, text }) => !success && text.includes("Other people can read this chat")),
+    JSON.stringify(shared),
   );
 
   const approver = await runCauseEffect(

@@ -1223,6 +1223,11 @@ export class FollowUps implements RoutineDueSource {
     );
   }
 
+  localPerson(): string | undefined {
+    const memberId = this.options.sources?.localPerson?.();
+    return memberId !== undefined && this.options.sources?.active(memberId) ? memberId : undefined;
+  }
+
   agentItems(
     memberId: string,
     agentId: string,

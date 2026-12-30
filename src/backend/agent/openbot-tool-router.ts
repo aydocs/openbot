@@ -3562,7 +3562,11 @@ export class OpenBotToolRouter {
 
     if (params.tool === PROACTIVITY_TOOL) {
       const args = proactivityToolSchema.parse(params.arguments ?? {}, { reportInput: true });
-      const [memberId, ...others] = this.#turnRequesters(senderAgentId, params.turnId);
+      const proactivity = this.#proactivity();
+      const deliveries = this.#mailbox.findDeliveriesByTurn(senderAgentId, params.turnId);
+      const routineTurn =
+        deliveries.length > 0 && deliveries.every(({ delivery }) => delivery.sender.kind === "routine");
+      const [memberId, ...others] = routineTurn ? [proactivity.localPerson()] : this.#requestersOf(deliveries);
       if (
         memberId === undefined ||
         others.length > 0 ||
@@ -3572,9 +3576,10 @@ export class OpenBotToolRouter {
       )
         return openBotToolFailure("The Proactivity list is private. Ask in a direct OpenBot chat.");
       const names = new Map(this.#hooks.listAgents().map((agent) => [agent.id, agent.name]));
-      return runProactivityTool(this.#proactivity(), args, {
+      return runProactivityTool(proactivity, args, {
         memberId,
         agentId: senderAgentId,
+        routineTurn,
         agentName: (id) => names.get(id) ?? id,
       });
     }
