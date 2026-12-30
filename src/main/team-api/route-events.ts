@@ -12,6 +12,7 @@ import {
   WEBHOOK_AGENT_SECRET_ROUTES,
 } from "@openbot/contracts/team-protocol/webhook-agent-secret-v1";
 import { WEBHOOK_DOMAIN_CAPABILITY, WEBHOOK_DOMAIN_ROUTES } from "@openbot/contracts/team-protocol/webhook-domain-v1";
+import { WEBHOOK_NOTION_ROUTES } from "@openbot/contracts/team-protocol/webhook-notion-v1";
 import {
   WEBHOOK_SENDER_SECRET_CAPABILITY,
   WEBHOOK_SENDER_SECRET_ROUTES,
@@ -27,13 +28,14 @@ import {
   parseListEventRoutines,
   parseSaveEventRoutine,
   parseSetWebhookSecret,
+  parseVerifyNotionWebhook,
   parseWebhookDomainSettings,
 } from "../host-events-inputs";
 import { HttpError } from "./http-error";
 import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
 import { readJson, requireAdmin, requireReleasedSchedule, validInput } from "./request-helpers";
 
-const EVENT_ROUTE_PATHS = new Set<string>(Object.values(EVENTS_ROUTES));
+const EVENT_ROUTE_PATHS = new Set<string>([...Object.values(EVENTS_ROUTES), WEBHOOK_NOTION_ROUTES.verify]);
 const RECOVERY_ROUTE_PATHS = new Set<string>(Object.values(ROUTINE_RECOVERY_ROUTES));
 const DOMAIN_ROUTE_PATHS = new Set<string>(Object.values(WEBHOOK_DOMAIN_ROUTES));
 
@@ -109,10 +111,11 @@ export async function routeEvents(
       const runs = await runEventsEffect(events.listRoutineRuns(input(parseListEventRoutineRuns)));
       return json(
         200,
-        runs.map(({ quiet, linkedFailure, ...run }) => ({
+        runs.map(({ quiet, linkedFailure, linkedSkip, ...run }) => ({
           ...run,
           ...(quiet !== undefined && capabilities.has(ROUTINE_QUIET_RUNS_CAPABILITY) ? { quiet } : {}),
           ...(linkedFailure && capabilities.has(ROUTINE_LINKED_FAILURES_CAPABILITY) ? { linkedFailure } : {}),
+          ...(linkedSkip && capabilities.has(ROUTINE_LINKED_FAILURES_CAPABILITY) ? { linkedSkip } : {}),
         })),
       );
     }
@@ -127,6 +130,8 @@ export async function routeEvents(
     case WEBHOOK_SENDER_SECRET_ROUTES.set:
       await runEventsEffect(events.setSecret(input(parseSetWebhookSecret)));
       return json(200, {});
+    case WEBHOOK_NOTION_ROUTES.verify:
+      return json(200, await runEventsEffect(events.verifyNotionWebhook(input(parseVerifyNotionWebhook))));
     case WEBHOOK_AGENT_SECRET_ROUTES.give:
       return json(200, await runEventsEffect(events.giveSecretToAgent(input(parseEventRoutineRef))));
     case WEBHOOK_TESTS_ROUTES.send:
