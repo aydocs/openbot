@@ -562,7 +562,8 @@ export class RoutineScheduler implements RoutineDueSource {
       );
     }
     const run = this.#routines.run(sender.runId);
-    return run !== null && (run.source === undefined || run.source === "test");
+    if (!run || this.#routines.getRecord(run.agentId, run.routineId)?.trigger.kind === "webhook") return false;
+    return run.source === undefined || run.source === "test";
   }
 
   workflowStepFeedsWork(deliveryId: string): boolean {

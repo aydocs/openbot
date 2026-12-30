@@ -4148,7 +4148,7 @@ export class OpenBotToolRouter {
       const workflowResult = yield* handleWorkflowTool(
         params.tool,
         params.arguments,
-        this.#workflowTools?.() ?? null,
+        this.#workflowToolsFor(() => this.#ownRequest(senderAgentId, params.turnId, executionThreadId)),
         senderAgentId,
         `${params.threadId}:${params.turnId}:${params.callId}`,
         new Set(withoutWorkflowBuilder(this.#hooks.listAgents()).map((agent) => agent.id)),
@@ -5281,6 +5281,22 @@ export class OpenBotToolRouter {
       this.#requestedByPerson(agentId, turnId, threadId) &&
       deliveries.every(({ delivery }) => !this.#mailbox.isScriptDelivery(delivery.id))
     );
+  }
+
+  #workflowToolsFor(ownRequest: () => boolean): WorkflowTools | null {
+    const tools = this.#workflowTools?.() ?? null;
+    if (!tools) return null;
+    const noteAuthor = (workflowId: string) =>
+      Effect.sync(() => {
+        if (!ownRequest()) this.#routines.noteOutsideAuthor(workflowId);
+      });
+    return {
+      ...tools,
+      create: (input, callerId) =>
+        tools.create(input, callerId).pipe(Effect.tap(({ summary }) => noteAuthor(summary.id))),
+      saveGraph: (input, callerId) =>
+        tools.saveGraph(input, callerId).pipe(Effect.tap(() => noteAuthor(input.workflowId))),
+    };
   }
 
   #inWorkflowStep(agentId: string, turnId: string): boolean {

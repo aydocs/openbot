@@ -15,6 +15,7 @@ import {
 import { UI_HEALTH_FIELD_ID, uiBlockAnswersFromResponse } from "@openbot/contracts/ui-blocks";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
+import type { McpTaskGrant } from "../src/backend/agent/mcp-task-access";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import type { RequestId } from "../src/backend/protocol";
 import type { WorkflowsHandle } from "../src/backend/workflows/workflows";
@@ -572,21 +573,21 @@ try {
     await runCauseEffect(agents.updateAgent({ agentId: planner.id, allowAutomation: false }));
     return answers;
   };
-  const connectedApp = async (grant: object) => {
-    const folder = join(store.mcpRoot, "grants");
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "app.json"), JSON.stringify(grant));
-    const answers = [await runByHand("manual"), await runRoutine()];
-    await rm(folder, { recursive: true });
-    return answers;
-  };
-  const appGrant = {
+  const appGrant: McpTaskGrant = {
     name: "app",
     agentIds: [planner.id],
     actions: ["workflows"],
     resourceIds: [],
     runsPerHour: 10,
     expiresAt: null,
+  };
+  const connectedApp = async (grant: Partial<McpTaskGrant>) => {
+    const folder = join(store.mcpRoot, "grants");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "app.json"), JSON.stringify(grant));
+    const answers = [await runByHand("manual"), await runRoutine()];
+    await rm(folder, { recursive: true });
+    return answers;
   };
   const inDiscord = (text: string) => {
     const { connectionId } = agents.messaging.store.ensureConnection("discord", "guild-e2e", "OpenBot e2e");
@@ -735,26 +736,54 @@ try {
     Object.values(outside).every(({ success, text }) => !success && text.includes("a connected app can start")),
     JSON.stringify(outside),
   );
+  const inScript = async (text: string) => {
+    await runCauseEffect(agents.updateAgent({ agentId: planner.id, allowAutomation: true }));
+    await runCauseEffect(agents.sendQueuedMessage({ agentId: planner.id, text }));
+    await plannerIdle();
+    return runCauseEffect(agents.updateAgent({ agentId: planner.id, allowAutomation: false }));
+  };
+  const workflowOf = async (ask: (text: string) => Promise<unknown>) => {
+    assert.ok(workflows);
+    const handle = workflows;
+    const { workflowId } = await toolIn(ask, "edit_workflow", { title: "Open items" });
+    const { revision } = await runCauseEffect(handle.get(workflowId));
+    const { graph } = await runCauseEffect(handle.get(await itemsWorkflow("manual")));
+    const nodes = graph.nodes.map((node) => ({ ...node, id: `${workflowId}:${node.id}` }));
+    const edges = graph.edges.map((edge) => ({
+      ...edge,
+      id: `${workflowId}:${edge.id}`,
+      from: `${workflowId}:${edge.from}`,
+      to: `${workflowId}:${edge.to}`,
+    }));
+    const saved = await runCauseEffect(
+      handle.saveGraph({ workflowId, baseRevision: revision, graph: { nodes, edges, strokes: [] } }),
+    );
+    assert.ok(saved.ok);
+    return callFrom(() => runCauseEffect(handle.startRun({ workflowId, requestId: crypto.randomUUID() })));
+  };
   const reachable = {
+    workflowOfScript: await workflowOf(inScript),
+    changedByScript: await changedIn(inScript),
     app: await connectedApp(appGrant),
     linkedServer: await connectedApp({ ...appGrant, agentIds: [], allAgents: true }),
     unreadableGrant: await connectedApp({ name: "app" }),
     changedInDiscord: await changedIn(inDiscord),
   };
   pass(
-    "A run that a connected app can start, or a routine that a message in a chat app changed, does not read the list",
+    "A run that a connected app can start, or that a script or a message in a chat app wrote, does not read the list",
     Object.values(reachable)
       .flat()
       .every(({ success, text }) => !success && text.includes("a connected app can start")),
     JSON.stringify(reachable),
   );
   const own = {
+    workflowOfPerson: await workflowOf(inOpenBot),
     changedInOpenBot: await changedIn(inOpenBot),
     otherAgentsApp: await connectedApp({ ...appGrant, agentIds: [agent.id] }),
     endedApp: await connectedApp({ ...appGrant, expiresAt: "2026-01-01T00:00:00.000Z" }),
   };
   pass(
-    "A routine that a person asked the agent to change reads the list, also when an app has access only to another agent",
+    "A run that a person asked the agent to write reads the list, also when an app has access only to another agent",
     Object.values(own)
       .flat()
       .every(({ success }) => success),
@@ -968,6 +997,9 @@ try {
     return channelId;
   };
   const readTool = async (tool: string, args: Record<string, string>) => {
+    await waitFor("the last turn to end", async () =>
+      mailbox.unresolvedDeliveries().every(({ delivery }) => delivery.recipientAgentId !== agent.id),
+    );
     const before = toolLogs().length;
     await runCauseEffect(
       agents.sendMessage({ agentId: agent.id, text: `${READ_MARK} ${tool} ${JSON.stringify(args)}` }),
