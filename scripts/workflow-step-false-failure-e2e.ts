@@ -591,6 +591,28 @@ try {
       ),
     };
   };
+  const stepAfterGitHubTest = async () => {
+    const workflowId = await itemsWorkflow("manual");
+    assert.ok(workflows);
+    const handle = workflows;
+    let runId = "";
+    const before = await callFrom(async () => {
+      runId = (await runCauseEffect(handle.startRun({ workflowId, requestId: crypto.randomUUID() }))).run.id;
+    });
+    assert.ok(before.success, before.text);
+    new WorkflowGitHubStore({ database }).addRun({
+      runId,
+      workflowId,
+      nodeId: "start",
+      deliveryId: null,
+      item: { repository: "example/project", number: 14, pullRequest: false, title: "A new request" },
+      causedByBot: false,
+      startedAt: new Date().toISOString(),
+    });
+    return callFrom(() =>
+      runCauseEffect(handle.runStep({ workflowId, nodeId: "select", requestId: crypto.randomUUID() })),
+    );
+  };
   const runTrigger = async () => {
     const workflowId = await itemsWorkflow("webhook");
     return callFrom(async () => {
@@ -635,6 +657,7 @@ try {
     workflowTrigger: await runTrigger(),
     routine: await webhookRoutineRun(),
     script: await scriptRun(),
+    gitHubTest: await stepAfterGitHubTest(),
   };
   pass(
     "A run that starts outside OpenBot, or uses the output of one again, does not read the list",

@@ -276,8 +276,11 @@ export class WorkflowRunStore {
 
   startedOutside(workflowId: string): boolean {
     const row = this.#database.connection
-      .prepare(`SELECT 1 FROM workflow_runs WHERE workflow_id = ? AND source NOT IN (${OPENBOT_START_SQL}) LIMIT 1`)
-      .get(workflowId);
+      .prepare(
+        `SELECT 1 FROM workflow_runs WHERE workflow_id = ? AND source NOT IN (${OPENBOT_START_SQL})
+         UNION ALL SELECT 1 FROM workflow_github_runs WHERE workflow_id = ? LIMIT 1`,
+      )
+      .get(workflowId, workflowId);
     return row !== undefined && row !== null;
   }
 
