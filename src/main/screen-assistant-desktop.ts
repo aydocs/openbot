@@ -32,6 +32,7 @@ export interface AssistantDesktopOptions {
   > &
     Partial<Pick<RemoteComputerUse, "browserState" | "browserCdp" | "pidWindows">>;
   nativeButtons?: () => boolean;
+  windowsDesktop?: boolean;
   frontmostApp?: (pid: number) => boolean;
   wheelReversed?: (pid: number) => Effect.Effect<boolean>;
   installedApps?: () => Effect.Effect<readonly string[]>;
@@ -71,12 +72,26 @@ export function inputFollowsInOrder(action: AssistantAction, next: AssistantActi
 
 const DRAG_MS = 240;
 const DRAG_STEPS = 20;
+function dragTiming(duration = DRAG_MS) {
+  return {
+    duration_ms: duration,
+    steps: Math.min(DRAG_STEPS, Math.max(4, Math.round((duration * DRAG_STEPS) / DRAG_MS))),
+  };
+}
 const INPUT_SHORTCUTS = new Set(["l", "t", "n", "f"]);
 
 function opensInput(action: AssistantAction): boolean {
   if (action.kind !== "key" || action.modifiers?.length !== 1) return false;
   const [modifier] = action.modifiers;
   return (modifier === "cmd" || modifier === "ctrl") && INPUT_SHORTCUTS.has(action.name);
+}
+
+type PointerInput = Extract<AssistantAction, { kind: "click" | "drag" }>;
+
+interface DesktopFocus {
+  windowId: number;
+  above: number | null;
+  active: boolean;
 }
 
 type KeyboardFollow = "window" | "app";
@@ -336,6 +351,7 @@ export class ScreenAssistantDesktop {
   } | null = null;
   #keptWidth: (PreparedClick & { expires: number }) | null = null;
   #passedPopover: number | null = null;
+  #desktopFocus: DesktopFocus | null = null;
   #coveredAreas: Rectangle[] = [];
   #systemPrompts: Rectangle[] = [];
   #pageOnOtherDisplay = false;
@@ -366,6 +382,7 @@ export class ScreenAssistantDesktop {
     this.#browserCache = null;
     this.#keptWidth = null;
     this.#passedPopover = null;
+    this.#desktopFocus = null;
     this.#appOnOtherDisplay = null;
   }
 
@@ -414,8 +431,22 @@ export class ScreenAssistantDesktop {
     );
   }
 
-  #onDisplay({ bounds }: AssistantTarget): boolean {
-    return holdsPoint(this.#display, rectangleCenter(bounds));
+  #onDisplay(window: AssistantTarget): boolean {
+    return this.isWindowsDesktop(window)
+      ? rectanglesOverlap(this.#display, window.bounds)
+      : holdsPoint(this.#display, rectangleCenter(window.bounds));
+  }
+
+  isWindowsDesktop({ appName, title }: AssistantTarget): boolean {
+    return (
+      (this.#options.windowsDesktop ?? process.platform === "win32") &&
+      title === "Program Manager" &&
+      programName(appName) === "explorer"
+    );
+  }
+
+  leaveWindowsDesktop(): void {
+    if (this.#desktopFocus) this.#desktopFocus.active = false;
   }
 
   #windows(): Effect.Effect<AssistantTarget[], Error> {
@@ -483,10 +514,103 @@ export class ScreenAssistantDesktop {
 
   #reachable() {
     return this.#windows().pipe(
-      Effect.map((windows) =>
-        windows[0]?.windowId === this.#passedPopover && attachedPopover(windows[0], windows[1])
+      Effect.map((windows) => {
+        const focus = this.#desktopFocus;
+        const desktop = focus?.active && windows.find(({ windowId }) => windowId === focus.windowId);
+        if (desktop && this.#aboveDesktop(windows) === focus.above)
+          return [desktop, ...windows.filter((window) => window !== desktop)];
+        return windows[0]?.windowId === this.#passedPopover && attachedPopover(windows[0], windows[1])
           ? windows.slice(1)
-          : windows,
+          : windows;
+      }),
+    );
+  }
+
+  #aboveDesktop(windows: readonly AssistantTarget[]): number | null {
+    return windows.find((window) => !this.isWindowsDesktop(window))?.windowId ?? null;
+  }
+
+  #windowAt(windows: readonly AssistantTarget[], at: Point): AssistantTarget | undefined {
+    return windows.find(({ bounds }) => this.#pointIn(bounds, bounds.width, at));
+  }
+
+  readonly windowsDesktopAt = Effect.fn("ScreenAssistant.windowsDesktopAt")(function* (
+    this: ScreenAssistantDesktop,
+    actions: readonly AssistantAction[],
+  ) {
+    const windows = yield* this.#windows();
+    const desktop = windows.find((window) => this.isWindowsDesktop(window));
+    const points = actions.flatMap(pointsOf);
+    if (!desktop || !points.some((at) => this.#windowAt(windows, at) === desktop)) return null;
+    if (!this.#onMainDisplay()) return "otherDisplay" as const;
+    const [input, ...others] = actions.filter((action) => pointsOf(action).length);
+    if (
+      others.length ||
+      (input?.kind !== "click" && input?.kind !== "drag") ||
+      !points.every((at) => this.#windowAt(windows, at) === desktop)
+    )
+      return "blocked" as const;
+    const above = this.#aboveDesktop(windows);
+    if (input.kind === "drag" || this.#desktopFocus?.above !== above) yield* this.#focusWindowsDesktop(desktop);
+    this.#desktopFocus = { windowId: desktop.windowId, above, active: true };
+    return desktop;
+  }).bind(this);
+
+  #focusWindowsDesktop({ pid, windowId }: AssistantTarget) {
+    return this.#call("bring_to_front", { pid, window_id: windowId }).pipe(
+      Effect.catch((error) => (error instanceof DriverRefusal ? Effect.void : Effect.fail(error))),
+    );
+  }
+
+  #onMainDisplay(): boolean {
+    return this.#display.x === 0 && this.#display.y === 0;
+  }
+
+  readonly #desktopInput = Effect.fn("ScreenAssistant.desktopInput")(function* (
+    this: ScreenAssistantDesktop,
+    desktop: AssistantTarget,
+    action: PointerInput,
+  ) {
+    if (!this.#onMainDisplay()) return yield* Effect.fail(changed());
+    if (action.kind === "drag") yield* this.#focusWindowsDesktop(desktop);
+    const windows = yield* this.#windows();
+    if (!pointsOf(action).every((at) => this.#windowAt(windows, at)?.windowId === desktop.windowId))
+      return yield* Effect.fail(this.#unreachable(action));
+    const modifier = action.modifier ? { modifier: [action.modifier] } : {};
+    const from = this.#screenPoint(action);
+    if (action.kind === "click")
+      return yield* this.#screenInput("click", {
+        ...from,
+        ...modifier,
+        count: action.count ?? 1,
+        button: action.button ?? "left",
+      });
+    const to = this.#screenPoint({ x: action.x2, y: action.y2 });
+    return yield* this.#screenInput("drag", {
+      from_x: from.x,
+      from_y: from.y,
+      to_x: to.x,
+      to_y: to.y,
+      ...modifier,
+      ...dragTiming(action.ms),
+    });
+  });
+
+  #screenPoint(at: Point): Point {
+    const { x, y } = gridToDesktop(this.#display, at);
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+
+  #screenInput(tool: "click" | "drag", args: DynamicRecord) {
+    const { width, height } = this.#display;
+    return this.#call("get_desktop_state", { max_image_dimension: 320, screenshot_format: "jpeg" }).pipe(
+      Effect.andThen(
+        this.#call(tool, {
+          ...args,
+          scope: "desktop",
+          coordinate_space: { width, height },
+          delivery_mode: "foreground",
+        }),
       ),
     );
   }
@@ -551,8 +675,7 @@ export class ScreenAssistantDesktop {
     modifier: DynamicRecord,
     waitForChange: boolean | undefined,
   ) {
-    const display = this.#display;
-    if (display.x !== 0 || display.y !== 0) return yield* Effect.fail(changed());
+    if (!this.#onMainDisplay()) return yield* Effect.fail(changed());
     const windows = yield* this.#reachable();
     if (windows[0]?.appName === "SecurityAgent") return yield* Effect.fail(permissionRequest());
     const index = windows.findIndex((window) => sameAssistantWindow(window, current));
@@ -566,18 +689,13 @@ export class ScreenAssistantDesktop {
       (window) => window.windowId === popupId && window.pid === current.pid && window.onScreen,
     );
     if (!popup) return yield* Effect.fail(changed());
-    const spot = gridToDesktop(display, action);
+    const spot = gridToDesktop(this.#display, action);
     const popupBounds = this.#options.toDesktop(popup.bounds);
     if (!holdsPoint(popupBounds, spot) || this.#coveredAreas.some((area) => holdsPoint(area, spot)))
       return yield* Effect.fail(this.#unreachable(action));
-    yield* this.#call("get_desktop_state", { max_image_dimension: 320, screenshot_format: "jpeg" });
-    return yield* this.#call("click", {
-      scope: "desktop",
-      x: Math.round(spot.x),
-      y: Math.round(spot.y),
-      coordinate_space: { width: display.width, height: display.height },
+    return yield* this.#screenInput("click", {
+      ...this.#screenPoint(action),
       ...modifier,
-      delivery_mode: "foreground",
       count: action.count ?? 1,
       button: action.button ?? "left",
       ...actionWait(waitForChange),
@@ -789,8 +907,8 @@ export class ScreenAssistantDesktop {
     y: number,
   ) {
     const windows = yield* this.#windows();
-    const shown = windows.find((window) => this.#pointIn(window.bounds, window.bounds.width, { x, y }));
-    if (!shown || shown.topmost || offLimits(shown)) return null;
+    const shown = this.#windowAt(windows, { x, y });
+    if (!shown || shown.topmost || offLimits(shown) || this.isWindowsDesktop(shown)) return null;
     return yield* this.#call("bring_to_front", { pid: shown.pid, window_id: shown.windowId }).pipe(
       Effect.as({ window: shown, uncovered: this.#uncovered(shown, windows) }),
       Effect.catch((error) => (error instanceof DriverRefusal ? Effect.succeed(null) : Effect.fail(error))),
@@ -1030,6 +1148,7 @@ export class ScreenAssistantDesktop {
     this.#scrollSize = null;
     if (action.kind === "wait") return yield* Effect.sleep(action.ms);
     if (action.kind === "inspect" || action.kind === "readPage" || action.kind === "display") return;
+    if (action.kind === "launch" || action.kind === "focus" || action.kind === "open") this.#desktopFocus = null;
     if (action.kind === "launch" || action.kind === "focus")
       return yield* this.#activate(action.app, action.kind === "launch");
     if (action.kind === "open") {
@@ -1068,6 +1187,8 @@ export class ScreenAssistantDesktop {
     if (!current) return yield* Effect.fail(changed());
     const { pid, windowId, bounds } = current;
     const target = { pid, window_id: windowId };
+    if ((action.kind === "click" || action.kind === "drag") && this.isWindowsDesktop(current))
+      return yield* this.#desktopInput(current, action);
     if (button && action.kind === "click" && plainClick(action)) {
       const press = this.checkButton(current, button).pipe(
         Effect.flatMap((verified) =>
@@ -1254,7 +1375,6 @@ export class ScreenAssistantDesktop {
     const end = { x: action.x2, y: action.y2 };
     const to = this.#pointIn(bounds, width, end);
     if (!to) return yield* Effect.fail(this.#unreachable(end));
-    const duration = action.ms ?? DRAG_MS;
     return yield* this.#call("drag", {
       ...input,
       ...modifier,
@@ -1262,8 +1382,7 @@ export class ScreenAssistantDesktop {
       from_y: point.y,
       to_x: to.x,
       to_y: to.y,
-      duration_ms: duration,
-      steps: Math.min(DRAG_STEPS, Math.max(4, Math.round((duration * DRAG_STEPS) / DRAG_MS))),
+      ...dragTiming(action.ms),
     });
   }).bind(this);
 }

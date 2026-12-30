@@ -113,6 +113,9 @@ export interface ScreenAssistantOptions {
     | "checkButton"
     | "navigationWithoutField"
     | "containsPoints"
+    | "isWindowsDesktop"
+    | "windowsDesktopAt"
+    | "leaveWindowsDesktop"
     | "promptCovers"
     | "focusAt"
     | "returnToWindow"
@@ -267,6 +270,12 @@ const UNMARKED_STEP =
   "Glide sent no input. The request has a final action that needs approval, and your last step did not say if it does that action. If the step only prepares it, answer again with mode continue and preparation:true. If the step does it, use mode confirm with only that action and its summary.";
 const APPROVED_WINDOW_CHANGED =
   "The user approved the last step, but the content of the window changed before that, so Glide sent nothing. Inspect this fresh picture. If the same step is still right, use mode confirm again.";
+const DESKTOP_ONE_INPUT =
+  "Your last step used the Windows desktop or taskbar together with another window or another click, so Glide sent no input. Click one item of the desktop or taskbar, or drag from one free place of the desktop to another, in a step of its own.";
+const DESKTOP_CHANGED =
+  "The Windows desktop or taskbar looked different when Glide was ready to click, so Glide sent no input. Inspect this fresh picture and plan the step again.";
+const DESKTOP_OTHER_DISPLAY =
+  "Glide sent no input, because it can click the Windows desktop and taskbar only on the main display. Say this to the user in one short sentence. No more inputs.";
 const APPROVED_CHANGE_LIMIT = 0.03;
 const DRAWING_COVERED =
   "Your drawing starts, ends or writes on a button, so Glide drew nothing. Glide only selected the drawing tool, because an empty board hides its welcome buttons then. Inspect this fresh picture and plan the drawing again. Keep the position if the buttons are gone. Otherwise draw in an area without buttons.";
@@ -1010,6 +1019,7 @@ export class ScreenAssistant {
 
   #begin({ text, source, pointer }: QueuedRequest) {
     this.#beginMetrics(source);
+    this.#options.desktop.leaveWindowsDesktop();
     this.#approvedWindowChanged = false;
     this.#updates = "";
     this.#steer = "closed";
@@ -2104,13 +2114,43 @@ export class ScreenAssistant {
         target = beside;
         this.#target = beside;
       }
-      const outside =
+      let outside =
         target && !started ? planned.find((action) => !desktop.containsPoints([action], target)) : undefined;
       if (outside && desktop.promptCovers([outside])) return yield* Effect.fail(promptInTheWay());
       let raised = false;
       if (this.#lockedApp && outside) {
         this.#refuseOutsideLock();
         return;
+      }
+      const onDesktop = !!target && desktop.isWindowsDesktop(target);
+      const shell =
+        !started && (outside || (onDesktop && planned.some((action) => pointsOf(action).length)))
+          ? yield* desktop.windowsDesktopAt(planned)
+          : null;
+      if (shell === "otherDisplay") {
+        this.#queue.length = 0;
+        verify = true;
+        lookAgain(DESKTOP_OTHER_DISPLAY);
+        continue;
+      }
+      if (shell) {
+        const window = shell === "blocked" ? null : shell;
+        raised = !!window && !!image?.tiles && (yield* this.#planFitsWindow(plan, window, image.tiles));
+        logger.info("Glide uses the Windows desktop for a step.", { planned: raised });
+        if (!raised && refocused < WINDOW_RECOVERIES) {
+          refocused++;
+          lookAgain(window ? DESKTOP_CHANGED : DESKTOP_ONE_INPUT);
+          checkWindow = false;
+          continue;
+        }
+        if (!raised) return yield* Effect.fail(windowChanged());
+        target = window;
+        outside = undefined;
+      } else if (onDesktop && !started && planned.some((action) => pointsOf(action).length)) {
+        desktop.leaveWindowsDesktop();
+        const front: AssistantTarget | null = yield* this.#front(false);
+        target = front;
+        outside = planned.find((action) => !desktop.containsPoints([action], front));
       }
       if (!this.#lockedApp && outside && "x" in outside && refocused < WINDOW_RECOVERIES) {
         refocused++;

@@ -47,6 +47,7 @@ let otherDisplayInFront = true;
 let besideFront = false;
 let tiled: "beside" | "front" | null = null;
 const tile = { x: -1600, y: 0, width: 92, height: 1024 };
+let shellWindows: DynamicRecord[] | null = null;
 let popoverInFront = false;
 let consentInFront = false;
 let inputRefused = false;
@@ -101,6 +102,7 @@ const daemon = createServer((socket) => {
         assert.ok(typeof name === "string" && isDynamicRecord(args));
         if (name === "start_session") started++;
         else if (name === "end_session") ended++;
+        else if (name === "list_windows" && shellWindows) state = { windows: shellWindows };
         else if (name === "list_windows") {
           const front = {
             ...target,
@@ -207,6 +209,9 @@ const driver = new RemoteComputerUse({
 let sharing = false;
 const openedPages: string[] = [];
 const desktop = new ScreenAssistantDesktop({
+  get windowsDesktop() {
+    return shellWindows !== null;
+  },
   nativeButtons: () => true,
   frontmostApp: (pid) => activePid === pid,
   wheelReversed: () => Effect.succeed(false),
@@ -1123,6 +1128,145 @@ async function checkWindowSafety() {
   checked("Unsafe plans send no input.");
 }
 
+async function checkWindowsDesktop() {
+  const originalDisplay = display.x;
+  const originalFrame = fixedFrame;
+  const row = (pid: number, id: number, app: string, name: string, z: number, bounds: DynamicRecord) => ({
+    pid,
+    window_id: id,
+    app_name: app,
+    title: name,
+    z_index: z,
+    bounds,
+  });
+  const notes = row(3901, 42, "notes.exe", "Notes", 10, { x: 800, y: 160, width: 640, height: 480 });
+  const wallpaper = row(5000, 500, "explorer.exe", "Program Manager", 0, { x: 0, y: 0, width: 1600, height: 1024 });
+  const folder = row(5000, 501, "explorer.exe", "Projects", 20, { x: 80, y: 80, width: 480, height: 480 });
+  const inputs = (start: number) =>
+    received
+      .slice(start)
+      .filter(({ name }) => name !== "get_desktop_state")
+      .map(({ name, args }) => [name, args.scope ?? args.window_id, args.x ?? args.from_x, args.y ?? args.from_y]);
+  const focus = ["bring_to_front", 500, undefined, undefined];
+  const icon = click(100, 100);
+  display.x = 0;
+  desktop.setDisplay(display);
+  shellWindows = [notes, wallpaper];
+  fixedFrame = 60;
+
+  for (const [action, x, y] of [
+    [{ ...icon, count: 2 }, 160, 160],
+    [click(500, 630), 800, 1008],
+    [{ kind: "drag", x: 100, y: 100, x2: 100, y2: 300 }, 160, 160],
+  ] as const) {
+    const start = received.length;
+    const asked = requests.length;
+    assert.equal((await turn("Open the folder.", actions("Open the folder", action))).error, null);
+    assert.deepEqual(
+      inputs(start).filter(([name]) => name !== "bring_to_front"),
+      [[action.kind, "desktop", x, y]],
+    );
+    assert.equal(requests.length, asked + 1);
+  }
+  assert.equal(received.at(-1)?.args.to_y, 480);
+  checked("On Windows, Glide opens a desktop icon, moves it and presses the taskbar while an app window is open.");
+
+  let start = received.length;
+  const visible = () => {
+    if (received.at(-1)?.name !== "bring_to_front") fixedFrame = (fixedFrame ?? 0) + 1;
+  };
+  events.on("action", visible);
+  await turn(
+    "Rename the folder.",
+    { ...actions("Open its menu", { ...icon, button: "right" }), mode: "continue" },
+    { ...actions("Choose Rename", click(120, 120)), mode: "continue" },
+    { ...actions("Write the name", { kind: "type", text: "Trips" }), mode: "continue" },
+    actions("Click in the note", click(600, 200)),
+  );
+  events.off("action", visible);
+  assert.deepEqual(
+    inputs(start).filter(([name]) => name !== "bring_to_front"),
+    [
+      ["click", "desktop", 160, 160],
+      ["click", "desktop", 192, 192],
+      ["type_text", 500, undefined, undefined],
+      ["click", 42, received.at(-1)?.args.x, received.at(-1)?.args.y],
+    ],
+  );
+  assert.equal(inputs(start).filter(([name]) => name === "bring_to_front").length, 0);
+  checked(
+    "A desktop menu stays open for the next click, text goes to the desktop item, and a click in the app returns.",
+  );
+
+  for (const [plan, reason] of [
+    [[icon, click(600, 200)], /in a step of its own/u],
+    [[{ kind: "drag", x: 100, y: 100, x2: 600, y2: 200 }], /in a step of its own/u],
+  ] as const) {
+    start = received.length;
+    await turn("Move the file.", actions("Move the file", ...plan), reply("I need a free place."));
+    assert.deepEqual(inputs(start), []);
+    assert.match(requests.at(-1) ?? "", reason);
+  }
+  for (const change of ["picture", "window"] as const) {
+    start = received.length;
+    shellWindows = [{ ...notes, window_id: change === "picture" ? 43 : 44 }, wallpaper];
+    events.once("action", () => {
+      if (change === "picture") fixedFrame = 61;
+      else shellWindows = [folder, notes, wallpaper];
+    });
+    await turn("Open the folder.", actions("Open the folder", icon), reply("Something opened there."));
+    assert.deepEqual(inputs(start), [focus]);
+    assert.match(requests.at(-1) ?? "", /looked different when Glide was ready/u);
+  }
+  shellWindows = [folder, notes, wallpaper];
+  start = received.length;
+  assert.equal((await turn("Open the file.", actions("Open the file", icon))).error, null);
+  assert.deepEqual(
+    inputs(start).map(([name, window]) => [name, window]),
+    [["click", 501]],
+  );
+  checked("Glide sends nothing to a covered place, to a place that changed, or for a step that mixes windows.");
+
+  shellWindows = [notes, wallpaper];
+  start = received.length;
+  await turn("Only this app.");
+  await turn("Open the folder.", actions("Open the folder", icon));
+  assert.deepEqual(
+    inputs(start).map(([name, window]) => [name, window]),
+    [["click", 42]],
+  );
+  await turn("Unlock.");
+  start = received.length;
+  const erase = { ...actions("Empty the Recycle Bin", icon), mode: "confirm" };
+  const pending = (await turn("Empty the bin.", erase)).confirmation;
+  assert.ok(pending);
+  assert.deepEqual(
+    inputs(start).filter(([name]) => name !== "bring_to_front"),
+    [],
+  );
+  plans.push(reply("It is empty."));
+  assistant.command({ kind: "accept", requestId: pending.requestId });
+  await idle();
+  assert.equal(latest().error, null);
+  assert.deepEqual(inputs(start).at(-1), ["click", "desktop", 160, 160]);
+  checked("Private mode and approvals also apply to the Windows desktop.");
+
+  display.x = originalDisplay;
+  desktop.setDisplay(display);
+  shellWindows = [
+    { ...notes, bounds: { x: -800, y: 160, width: 640, height: 480 } },
+    { ...wallpaper, bounds: { x: -1600, y: 0, width: 3200, height: 1024 } },
+  ];
+  start = received.length;
+  const other = await turn("Open the folder.", actions("Open the folder", icon), reply("Only on the main display."));
+  assert.equal(other.reply?.text, "Only on the main display.");
+  assert.match(requests.at(-1) ?? "", /only on the main display/u);
+  assert.deepEqual(inputs(start), []);
+  checked("On another display, Glide sends no input to the Windows desktop and says so.");
+  shellWindows = null;
+  fixedFrame = originalFrame;
+}
+
 async function checkApprovals() {
   const ask = await turn("Address the message to Alex.", { mode: "ask", reply: "Which Alex?" });
   assert.equal(ask.reply?.text, "Which Alex?");
@@ -1936,6 +2080,7 @@ try {
   await checkDriver();
   await checkDisplays();
   await checkWindowSafety();
+  await checkWindowsDesktop();
   await checkApprovals();
   await checkQueue();
   await checkInterruptions();
