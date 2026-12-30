@@ -4057,7 +4057,7 @@ export class OpenBotToolRouter {
       senderAgentId,
       () => this.#requestedByPerson(senderAgentId, params.turnId, executionThreadId),
       () => this.#chatRequester(senderAgentId, params.turnId, executionThreadId),
-      () => this.#ownRequest(senderAgentId, params.turnId, executionThreadId),
+      () => this.#askedFromOutside(senderAgentId, params.turnId, executionThreadId),
     );
     const pausedRoutine =
       runPause !== null && routineResult?.success
@@ -4148,7 +4148,7 @@ export class OpenBotToolRouter {
       const workflowResult = yield* handleWorkflowTool(
         params.tool,
         params.arguments,
-        this.#workflowToolsFor(() => this.#ownRequest(senderAgentId, params.turnId, executionThreadId)),
+        this.#workflowToolsFor(() => this.#askedFromOutside(senderAgentId, params.turnId, executionThreadId)),
         senderAgentId,
         `${params.threadId}:${params.turnId}:${params.callId}`,
         new Set(withoutWorkflowBuilder(this.#hooks.listAgents()).map((agent) => agent.id)),
@@ -5273,22 +5273,25 @@ export class OpenBotToolRouter {
     return deliveries.length === 0 || deliveries.some(({ delivery }) => delivery.sender.kind === "user");
   }
 
-  #ownRequest(agentId: string, turnId: string, threadId: string): boolean {
-    const deliveries = this.#mailbox.findDeliveriesByTurn(agentId, turnId);
-    if (deliveries.length > 0 && deliveries.every(({ delivery }) => delivery.sender.kind === "routine"))
-      return deliveries.every(({ delivery }) => this.#routines.runIsOwn(delivery.id));
+  #askedFromOutside(agentId: string, turnId: string, threadId: string): boolean {
+    const { origins, routineDeliveryIds, fromApp } = this.#mailbox.turnTrace(agentId, turnId);
     return (
-      this.#requestedByPerson(agentId, turnId, threadId) &&
-      deliveries.every(({ delivery }) => !this.#mailbox.isScriptDelivery(delivery.id))
+      fromApp ||
+      origins.length > 0 ||
+      this.#messaging.store.linkForThread(threadId) !== null ||
+      routineDeliveryIds.some((id) => !this.#routines.runIsOwn(id)) ||
+      this.#mailbox
+        .findDeliveriesByTurn(agentId, turnId)
+        .some(({ workflowRunReport: report }) => report?.requestId && this.#mailbox.isScriptDelivery(report.requestId))
     );
   }
 
-  #workflowToolsFor(ownRequest: () => boolean): WorkflowTools | null {
+  #workflowToolsFor(askedFromOutside: () => boolean): WorkflowTools | null {
     const tools = this.#workflowTools?.() ?? null;
     if (!tools) return null;
     const noteAuthor = (workflowId: string) =>
       Effect.sync(() => {
-        if (!ownRequest()) this.#routines.noteOutsideAuthor(workflowId);
+        if (askedFromOutside()) this.#routines.noteOutsideAuthor(workflowId);
       });
     return {
       ...tools,
@@ -5296,6 +5299,7 @@ export class OpenBotToolRouter {
         tools.create(input, callerId).pipe(Effect.tap(({ summary }) => noteAuthor(summary.id))),
       saveGraph: (input, callerId) =>
         tools.saveGraph(input, callerId).pipe(Effect.tap(() => noteAuthor(input.workflowId))),
+      rename: (input) => tools.rename(input).pipe(Effect.tap(() => noteAuthor(input.workflowId))),
     };
   }
 

@@ -1546,9 +1546,9 @@ export class RoutineScheduler implements RoutineDueSource {
     senderAgentId: string,
     requestedByPerson: () => boolean,
     webhookRequester: () => WebhookRoutineRequester,
-    ownRequest: () => boolean = () => false,
+    askedFromOutside: () => boolean = () => false,
   ): Effect.Effect<OpenBotToolResponse | null, RoutineOperationFailed> {
-    return this.#handleTool(params, senderAgentId, requestedByPerson, webhookRequester, ownRequest).pipe(
+    return this.#handleTool(params, senderAgentId, requestedByPerson, webhookRequester, askedFromOutside).pipe(
       Effect.catchDefect((cause) => Effect.fail(new RoutineOperationFailed({ cause }))),
       Effect.catch((failure) =>
         failure.cause instanceof RoutineInputError
@@ -1595,7 +1595,7 @@ export class RoutineScheduler implements RoutineDueSource {
     senderAgentId: string,
     requestedByPerson: () => boolean,
     webhookRequester: () => WebhookRoutineRequester,
-    ownRequest: () => boolean,
+    askedFromOutside: () => boolean,
   ) {
     if (params.tool === "list_routines") {
       const args = routineToolArguments(params.arguments, ["agentId", "routineId"]);
@@ -1679,7 +1679,7 @@ export class RoutineScheduler implements RoutineDueSource {
           ...routineToolCreatedCheckScript(args),
           ...routineToolCreatedEndTime(args),
         },
-        { ...this.#toolMutationOptions(agentId, senderAgentId, params), outsideAuthor: !ownRequest() },
+        { ...this.#toolMutationOptions(agentId, senderAgentId, params), outsideAuthor: askedFromOutside() },
       );
       return openBotToolResult(this.#savedByTool(routine, args));
     }
@@ -1703,6 +1703,7 @@ export class RoutineScheduler implements RoutineDueSource {
         ...(limitPolicy === undefined ? {} : { limitPolicy }),
         ...routineToolRunPlace(args),
       });
+      if (askedFromOutside()) this.noteOutsideAuthor(routine.id);
       const { turnId, sideThreadId } = this.#toolMutationOptions(agentId, senderAgentId, params);
       const recorded = this.#recordWebhookEvent(agentId, "created", routine, turnId, sideThreadId);
       return openBotToolResult(
@@ -1741,6 +1742,7 @@ export class RoutineScheduler implements RoutineDueSource {
         ...(limitPolicy === undefined ? {} : { limitPolicy }),
         ...routineToolRunPlace(args),
       });
+      if (askedFromOutside()) this.noteOutsideAuthor(routine.id);
       const { turnId, sideThreadId } = this.#toolMutationOptions(agentId, senderAgentId, params);
       const recorded = this.#recordWebhookEvent(agentId, "updated", routine, turnId, sideThreadId);
       return openBotToolResult(
@@ -1804,7 +1806,7 @@ export class RoutineScheduler implements RoutineDueSource {
       if (!requestedByPerson()) refuseEndTimeExtension(current, input);
       const updated = this.update(input, {
         ...this.#toolMutationOptions(input.agentId, senderAgentId, params),
-        outsideAuthor: !ownRequest(),
+        outsideAuthor: askedFromOutside(),
       });
       return openBotToolResult(this.#savedByTool(updated, args));
     }

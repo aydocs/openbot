@@ -853,8 +853,8 @@ rules keep people and apps outside OpenBot from the list:
   webhook, an email, GitHub, a chat app or a local script starts has outside text in its input. A workflow can
   use the saved output of an earlier run again, so the host refuses each run of a workflow that has such a
   trigger or a saved run from one.
-- **Author:** when a connected app, a local script, or a turn that no person in OpenBot asked for creates a
-  routine or a workflow or changes its text, the host saves a mark (`automation:outside-author:<id>`) and
+- **Author:** when a connected app, a local script, or an agent that one of them or a
+  message in a chat app asked, creates a routine or a workflow or changes its text, the host saves a mark (`automation:outside-author:<id>`) and
   refuses its runs. The mark stays until the routine or workflow is deleted. Those from before this rule have
   no mark. The host always refuses a webhook routine.
 - **Access:** no OpenBot MCP client and no linked server can use the agent, and the agent does not allow local

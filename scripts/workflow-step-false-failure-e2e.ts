@@ -206,7 +206,7 @@ const answer = (message) => {
       }
       if (text.includes("> " + ${JSON.stringify(CARD_TITLE)})) return finish(params.threadId, turnId, cardReply(text));
       const read = [...text.matchAll(/READ-TOOL (\\S+) (\\{.*?\\})/g)].at(-1);
-      if (read) return readTool(params.threadId, turnId, read[1], JSON.parse(read[2]));
+      if (read) return readTool(params.threadId, turnId, read[1], JSON.parse(read[2].startsWith('{"') ? read[2] : read[2].split('\\\\"').join('"')));
       if (text.includes(${JSON.stringify(LIMIT_MARK)})) return reachLimit(params.threadId, turnId);
       if (text.lastIndexOf("Your answer did not fit") > text.lastIndexOf(${JSON.stringify(CALL_MARK)})) return finish(params.threadId, turnId, JSON.stringify({ summary: ${JSON.stringify(ANSWER_SUMMARY)} }));
       const match = text.includes(${JSON.stringify(CALL_MARK)}) ? [...text.matchAll(/<<REASON([\\s\\S]*?)REASON>>/g)].at(-1) : null;
@@ -446,6 +446,7 @@ try {
         turnAnswer: (agentId, turnId) =>
           latestTurnAnswer(store.database.readTurnAssistantMessages(agentId, turnId), turnId)?.text ?? null,
         sendHandoff: (input) => agents.enqueueRoutineHandoff(input),
+        reportToStarter: (end) => agents.reportWorkflowRun(end),
         agentStepEnded: (stepId) => agents.closeWorkflowStepQuestions(stepId),
         agentStepCard: (stepId) => agents.workflowStepCard(stepId),
         stopDelivery: (agentId, deliveryId) => agents.stopHandoff(agentId, deliveryId),
@@ -761,7 +762,40 @@ try {
     assert.ok(saved.ok);
     return callFrom(() => runCauseEffect(handle.startRun({ workflowId, requestId: crypto.randomUUID() })));
   };
+  const renamedIn = async (ask: (text: string) => Promise<unknown>) => {
+    assert.ok(workflows);
+    const handle = workflows;
+    const workflowId = await itemsWorkflow("manual");
+    await toolIn(ask, "edit_workflow", { workflowId, title: "New name" });
+    return callFrom(() => runCauseEffect(handle.startRun({ workflowId, requestId: crypto.randomUUID() })));
+  };
+  const editedAfterRun = async () => {
+    assert.ok(workflows);
+    const handle = workflows;
+    const workflowId = await itemsWorkflow("manual");
+    const report = await runCauseEffect(
+      handle.create({ title: callText("edit_workflow", { workflowId, title: "Fixed" }) }),
+    );
+    await runCauseEffect(
+      handle.saveGraph({
+        workflowId: report.summary.id,
+        baseRevision: report.revision,
+        graph: {
+          nodes: [{ id: "only", kind: "agent", at: { x: 0, y: 0 }, fields: { agentId: agent.id, task: "Say hello." } }],
+          edges: [],
+          strokes: [],
+        },
+      }),
+    );
+    await toolIn(inOpenBot, "run_workflow", { workflowId: report.summary.id });
+    await waitFor("the edit in the run report", async () => {
+      await Effect.runPromise(handle.sweep());
+      return (await runCauseEffect(handle.get(workflowId))).summary.title === "Fixed";
+    });
+    return callFrom(() => runCauseEffect(handle.startRun({ workflowId, requestId: crypto.randomUUID() })));
+  };
   const reachable = {
+    renamedByScript: await renamedIn(inScript),
     workflowOfScript: await workflowOf(inScript),
     changedByScript: await changedIn(inScript),
     app: await connectedApp(appGrant),
@@ -778,6 +812,8 @@ try {
   );
   const own = {
     workflowOfPerson: await workflowOf(inOpenBot),
+    renamedByPerson: await renamedIn(inOpenBot),
+    editedAfterRun: await editedAfterRun(),
     changedInOpenBot: await changedIn(inOpenBot),
     otherAgentsApp: await connectedApp({ ...appGrant, agentIds: [agent.id] }),
     endedApp: await connectedApp({ ...appGrant, expiresAt: "2026-01-01T00:00:00.000Z" }),
