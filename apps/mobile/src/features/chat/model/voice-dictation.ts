@@ -350,20 +350,28 @@ export interface ComposerAction {
   pressable: boolean;
   spinner: boolean;
   primed: boolean;
+  callBeside: boolean;
 }
 
 export function composerAction(input: ComposerControlsInput): ComposerAction {
   const empty = !input.hasDraft && !input.busy;
   if (empty && input.canStop) {
-    return { mode: "stop", pressable: !input.disabled && !input.stopping, spinner: input.stopping, primed: true };
+    return {
+      mode: "stop",
+      pressable: !input.disabled && !input.stopping,
+      spinner: input.stopping,
+      primed: true,
+      callBeside: input.voiceAvailable,
+    };
   }
   if (empty && input.voiceAvailable) {
-    return { mode: "dictate", pressable: !input.disabled, spinner: false, primed: false };
+    return { mode: "dictate", pressable: !input.disabled, spinner: false, primed: false, callBeside: false };
   }
   return {
     mode: "send",
     pressable: !input.disabled && !input.busy && input.hasDraft,
     spinner: input.busy,
     primed: input.hasDraft || input.busy,
+    callBeside: false,
   };
 }

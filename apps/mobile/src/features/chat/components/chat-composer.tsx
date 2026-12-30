@@ -333,7 +333,18 @@ export const ChatComposer = memo(function ChatComposer({
   const { pending: sendingDictation, inFlight, deferredExit, run: submitDictation } = useDictationSend();
   const dictationPresence = dictation?.presence ?? still;
   const dictationMic = Boolean(dictation?.available);
-  const micSlack = dictationMic ? (CONTROL_SIZE + CONTROL_GAP) / 2 : 0;
+  const busy = preparing || sendingDictation || dictation?.phase === "starting";
+  const control = composerAction({
+    disabled,
+    hasDraft: hasDraft || dictationBusy || sendsEmpty,
+    busy,
+    canStop: Boolean(onStop),
+    stopping,
+    voiceAvailable: voice?.available ?? false,
+  });
+  const sideControls = (dictationMic ? 1 : 0) + (control.callBeside ? 1 : 0);
+  const sideControlsWidth = sideControls * (CONTROL_SIZE + CONTROL_GAP);
+  const sideSlack = sideControlsWidth / 2;
   const shownSuggestion =
     promptSuggestion && !draft && files.length === 0 && !disabled && !voiceOpen && !dictating ? promptSuggestion : null;
   const focusedReplyVersion = useRef(0);
@@ -438,7 +449,7 @@ export const ChatComposer = memo(function ChatComposer({
   const barWidth = useColumnWidth() - insets.left - insets.right;
   const lineHeight = 22 * fontScale;
   const leadingInset = attachments ? ROW_CONTROL_INSET : FIELD_INSET;
-  const trailingInset = ROW_CONTROL_INSET + (dictationMic ? CONTROL_SIZE + CONTROL_GAP : 0);
+  const trailingInset = ROW_CONTROL_INSET + sideControlsWidth;
   const rowTextWidth = barWidth - BAR_INSET * 2 - trailingInset - leadingInset;
   const [wrap, setWrap] = useState({ lines: 1, width: 0, height: lineHeight });
   const stacked = dictating || wrap.lines > 1 || wrap.width > rowTextWidth;
@@ -462,7 +473,7 @@ export const ChatComposer = memo(function ChatComposer({
   const restControlDrawn = CONTROL_SIZE * REST_CONTROL_SCALE;
   const restTextInset = (restHeight - restControlDrawn) / 2 + restControlDrawn + REST_TEXT_GAP;
   const restLeadingInset = attachments ? restTextInset : FIELD_INSET;
-  const restTrailingInset = restTextInset + (dictationMic ? (CONTROL_SIZE + CONTROL_GAP) * REST_CONTROL_SCALE : 0);
+  const restTrailingInset = restTextInset + sideControlsWidth * REST_CONTROL_SCALE;
   const restWidth =
     placeholderWidth > 0 ? Math.min(cardWidth, placeholderWidth + restLeadingInset + restTrailingInset) : cardWidth;
   const restWidthValue = useSharedValue(restWidth);
@@ -547,7 +558,7 @@ export const ChatComposer = memo(function ChatComposer({
     const y = interpolate(progress, [0, 1], [restControlOffset, 0]);
     const scale = interpolate(progress, [0, 1], [REST_CONTROL_SCALE, 1]);
     return {
-      transform: [{ translateX: END_X * (x + micSlack * (1 - scale)) }, { translateY: y }, { scale }],
+      transform: [{ translateX: END_X * (x + sideSlack * (1 - scale)) }, { translateY: y }, { scale }],
       opacity: interpolate(morph.get(), [0, 0.4], [1, 0], Extrapolation.CLAMP),
     };
   });
@@ -668,7 +679,6 @@ export const ChatComposer = memo(function ChatComposer({
     AccessibilityInfo.announceForAccessibility(t("mobile.chat.composer.suggestionCount", { count: suggestionCount }));
   }, [suggestionsVisible, suggestionCount, query?.query, t]);
 
-  const busy = preparing || sendingDictation || dictation?.phase === "starting";
   const leadingBlocked = disabled || preparing || sendingDictation;
   const [warningColor, dangerColor] = useCSSVariable(["--openbot-warning", "--openbot-danger"]);
   const contextAlert =
@@ -710,14 +720,6 @@ export const ChatComposer = memo(function ChatComposer({
     handledCameraRequest.current = cameraRequest;
     attachments?.openMenu({ ...openAnchor.current, camera: true });
   }, [attachments, cameraRequest]);
-  const control = composerAction({
-    disabled,
-    hasDraft: hasDraft || dictationBusy || sendsEmpty,
-    busy,
-    canStop: Boolean(onStop),
-    stopping,
-    voiceAvailable: voice?.available ?? false,
-  });
   const { pressable: controlReady } = control;
   const fieldEnabled = !(disabled || voiceOpen || sendingDictation);
   const draftState = useRef({ blocked: disabled || preparing, attachments: files.length });
@@ -811,14 +813,18 @@ export const ChatComposer = memo(function ChatComposer({
     if (control.mode === "send" && controlReady && !voiceOpen) requestSend(text, !closesAfterSend);
   }
 
+  function startVoice(): void {
+    inputRef.current?.blur();
+    voice?.start();
+  }
+
   function pressControl(): void {
     switch (control.mode) {
       case "stop":
         onStop?.();
         return;
       case "dictate":
-        inputRef.current?.blur();
-        voice?.start();
+        startVoice();
         return;
       case "send":
         requestSend();
@@ -1324,6 +1330,38 @@ export const ChatComposer = memo(function ChatComposer({
                   style={[{ flexDirection: "row", alignItems: "center", gap: CONTROL_GAP }, controlStyle]}
                   pointerEvents={voiceOpen ? "none" : "auto"}
                 >
+                  {control.callBeside && voice ? (
+                    <Animated.View
+                      key="call"
+                      entering={PLACEHOLDER_IN}
+                      exiting={PLACEHOLDER_OUT}
+                      accessibilityElementsHidden={voiceOpen}
+                      importantForAccessibility={voiceOpen ? "no-hide-descendants" : "auto"}
+                    >
+                      <Pressable
+                        accessibilityLabel={voice.startLabel}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled }}
+                        disabled={disabled}
+                        className="size-10 items-center justify-center rounded-full"
+                        onPress={startVoice}
+                        onLongPress={openVoiceSettings}
+                        delayLongPress={LONG_PRESS_MS}
+                        accessibilityActions={
+                          disabled
+                            ? undefined
+                            : [{ name: "activate" }, { name: "longpress", label: voiceSettingsLabel }]
+                        }
+                        onAccessibilityAction={({ nativeEvent }) => {
+                          if (disabled) return;
+                          if (nativeEvent.actionName === "activate") startVoice();
+                          else if (nativeEvent.actionName === "longpress") openVoiceSettings();
+                        }}
+                      >
+                        <AudioLines color={String(foreground)} size={20} />
+                      </Pressable>
+                    </Animated.View>
+                  ) : null}
                   {dictationMic && dictation ? (
                     <Animated.View
                       key="dictation-mic"
