@@ -482,6 +482,7 @@ try {
       initialMessage: "Hello.",
     }),
   );
+  await runCauseEffect(agents.updateAgent({ agentId: planner.id, allowAutomation: true }));
   const plannerIdle = () =>
     waitFor("the planner to be idle", async () =>
       mailbox.unresolvedDeliveries().every(({ delivery }) => delivery.recipientAgentId !== planner.id),
@@ -559,12 +560,36 @@ try {
     });
     return callFrom(() => runCauseEffect(agents.routineRecords.receiveWebhook(owner, saved.id, webhookEvent())));
   };
-  const webhookRun = async () => {
+  const scriptRun = () =>
+    callFrom(() =>
+      runCauseEffect(
+        agents.runRoutineFromAutomation({ agentId: planner.id, routineId: routine.id, payload: "A new request." }),
+      ),
+    );
+  const webhookRuns = async () => {
     const workflowId = await itemsWorkflow("webhook");
-    return callFrom(async () => {
-      assert.ok(workflows);
-      return runCauseEffect(workflows.receiveWebhook({ workflowId, nodeId: "start", event: webhookEvent() }));
-    });
+    assert.ok(workflows);
+    const handle = workflows;
+    const workflow = await callFrom(() =>
+      runCauseEffect(handle.receiveWebhook({ workflowId, nodeId: "start", event: webhookEvent() })),
+    );
+    await Effect.runPromise(handle.sweep());
+    const { graph, revision } = await runCauseEffect(handle.get(workflowId));
+    const nodes = graph.nodes.map((node) => (node.id === "start" ? { ...node, fields: { trigger: "manual" } } : node));
+    const saved = await runCauseEffect(
+      handle.saveGraph({ workflowId, baseRevision: revision, graph: { ...graph, nodes } }),
+    );
+    assert.ok(saved.ok);
+    const requestId = () => crypto.randomUUID();
+    return {
+      workflow,
+      fromTheMiddle: await callFrom(() =>
+        runCauseEffect(handle.startRun({ workflowId, fromNodeId: "select", requestId: requestId() })),
+      ),
+      oneStep: await callFrom(() =>
+        runCauseEffect(handle.runStep({ workflowId, nodeId: "select", requestId: requestId() })),
+      ),
+    };
   };
   const runTrigger = async () => {
     const workflowId = await itemsWorkflow("webhook");
@@ -606,13 +631,14 @@ try {
     JSON.stringify(reads),
   );
   const outside = {
-    workflow: await webhookRun(),
+    ...(await webhookRuns()),
     workflowTrigger: await runTrigger(),
     routine: await webhookRoutineRun(),
+    script: await scriptRun(),
   };
   pass(
-    "A run that starts with a webhook does not read the list",
-    Object.values(outside).every(({ success, text }) => !success && text.includes("started this run")),
+    "A run that starts outside OpenBot, or uses the output of one again, does not read the list",
+    Object.values(outside).every(({ success, text }) => !success && text.includes("message in another app can start")),
     JSON.stringify(outside),
   );
   const change = await runByHand("manual", { action: "dismiss", ids: ["item"] });

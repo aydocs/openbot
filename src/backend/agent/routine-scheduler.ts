@@ -64,7 +64,7 @@ import type {
 } from "../routine-store";
 import type { ForkRoutineRun, RoutineDueSource, RoutineTimer } from "../routine-timer";
 import { answerFields } from "../workflows/workflow-answers";
-import { type StoredWorkflowStep, WorkflowRunStore } from "../workflows/workflow-run-store";
+import { type StoredWorkflowStep, startsInOpenBot, WorkflowRunStore } from "../workflows/workflow-run-store";
 import { feedsWorkingStep } from "../workflows/workflow-walk";
 import {
   type ConversationRuntime,
@@ -533,15 +533,15 @@ export class RoutineScheduler implements RoutineDueSource {
   runStartedInOpenBot(deliveryId: string): boolean {
     const sender = this.#mailbox.getDelivery(deliveryId)?.delivery.sender;
     if (sender?.kind !== "routine") return false;
-    const workflowRun = this.#workflowRuns.run(sender.runId);
-    if (workflowRun) {
-      const { source, graph, triggerNodeId } = workflowRun;
-      const trigger = graph.nodes.find((node) => node.id === triggerNodeId)?.fields.trigger ?? "manual";
-      return [source, trigger].every((start) => start === "manual" || start === "schedule");
+    if (this.#workflowRuns.handoffSource(sender.runId) !== null) {
+      const nodes = this.#workflowRuns.run(sender.runId)?.graph.nodes ?? [];
+      return (
+        nodes.every(({ kind, fields }) => kind !== "trigger" || startsInOpenBot(fields.trigger ?? "manual")) &&
+        !this.#workflowRuns.startedOutside(sender.routineId)
+      );
     }
-    if (this.#workflowRuns.handoffSource(sender.runId) === "manual") return true;
     const run = this.#routines.run(sender.runId);
-    return run !== null && run.source !== "webhook";
+    return run !== null && (run.source === undefined || run.source === "test");
   }
 
   workflowStepFeedsWork(deliveryId: string): boolean {

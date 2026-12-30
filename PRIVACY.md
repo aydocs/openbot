@@ -1627,8 +1627,8 @@ In a chat that only you can see, an agent can use a tool to read your open items
 snooze them. The agent's model provider then receives the items. The primary agent gets the items of
 all your agents on that server. Another agent gets only its own items. The tool does not work in a
 shared chat or when Proactivity is off. A routine or workflow that runs in such a chat can read the
-items, but cannot change them. It cannot read them when a webhook, an email or a message in another app
-started it. A workflow can include them in its result, and it sends that result to the places that you
+items, but cannot change them. It cannot read them when a webhook, an email, a local script or a
+message in another app can start it. A workflow can include them in its result, and it sends that result to the places that you
 chose for it.
 
 For standard checks, an agent can write to you in a main chat that only you can see.

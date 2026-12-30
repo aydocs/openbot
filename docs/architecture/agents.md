@@ -848,8 +848,9 @@ agent gets its own items. The host refuses the tool in a shared chat and when Pr
 A routine run or a workflow step has no person as its sender. It gets the list of the person at the host
 (`HostService.localPersonId`), only when no other person can read the agent, and it can only list. A schedule
 or a person in OpenBot must start the run (`RoutineScheduler.runStartedInOpenBot`): a run that a webhook, an
-email, GitHub or a chat app starts has outside text in its input and can answer that person, so the host refuses
-it. The run can send the items on, for example in a workflow output to Slack.
+email, GitHub, a chat app or a local script starts has outside text in its input and can answer that person, so
+the host refuses it. A workflow can use the saved output of an earlier run again. The host thus refuses each run
+of a workflow that has such a trigger or a saved run from one. The run can send the items on, for example in a workflow output to Slack.
 
 `FollowUps.observe` reports each action with no item text (`src/backend/follow-ups/activity.ts`). The
 main process sends `system_proactivity` only for the list of the server owner.
