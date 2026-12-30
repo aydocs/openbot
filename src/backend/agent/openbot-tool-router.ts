@@ -4178,6 +4178,7 @@ export class OpenBotToolRouter {
           turnId: params.turnId,
           requesterIds: this.#memberRequesters(senderAgentId, params.turnId),
           ...(workflowRequest ? { requestId: workflowRequest.requestId } : {}),
+          ownRequest: this.#ownRequest(senderAgentId, params.turnId, executionThreadId),
         },
         workflowRequest?.reportedRunIds,
         this.#email.workflowAccess(this.#emailContext(senderAgentId, params.turnId, params.threadId)),
@@ -5281,21 +5282,9 @@ export class OpenBotToolRouter {
     return (
       this.#isPersonChat(agentId, threadId) &&
       deliveries.every(({ delivery, workflowRunReport }) =>
-        workflowRunReport
-          ? this.#ownTurnOfMessage(agentId, workflowRunReport.requestId)
-          : this.#isOwnMessage(delivery.id),
+        workflowRunReport ? workflowRunReport.ownRequest === true : this.#isOwnMessage(delivery.id),
       )
     );
-  }
-
-  #ownTurnOfMessage(agentId: string, deliveryId: string | undefined): boolean {
-    const turnId = deliveryId && this.#mailbox.getDelivery(deliveryId)?.delivery.turnId;
-    if (!turnId) return false;
-    const deliveries = [
-      ...this.#mailbox.findDeliveriesByTurn(agentId, turnId),
-      ...this.#mailbox.completedDeliveriesOfTurn(agentId, turnId),
-    ];
-    return deliveries.length > 0 && deliveries.every(({ delivery }) => this.#isOwnMessage(delivery.id));
   }
 
   #isOwnMessage(deliveryId: string): boolean {
