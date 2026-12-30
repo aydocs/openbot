@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
-import { applyOpenBotMigrations } from "../openbot-database-schema";
+import { applyOpenBotMigrations, LATEST_SCHEMA_VERSION } from "../openbot-database-schema";
 import schemaHistory from "../openbot-database-schema-history.json";
 import { databaseRows, requiredStringColumn } from "./database-rows";
 import { withTransaction } from "./sqlite-transaction";
@@ -9,11 +9,12 @@ const logger = createOpenBotLogger("missing-indexes");
 
 const INDEX_KEY_PREFIX = "index ";
 
-export function restoreMissingIndexes(db: DatabaseSync): void {
+export function restoreMissingIndexes(db: DatabaseSync, schemaVersion: number): void {
+  if (schemaVersion > LATEST_SCHEMA_VERSION) return;
   const present = readIndexes(db);
-  const missing = expectedIndexNames().filter((name) => !present.has(name));
+  const missing = expectedIndexNames(schemaVersion).filter((name) => !present.has(name));
   if (missing.length === 0) return;
-  const declarations = declaredIndexes();
+  const declarations = declaredIndexes(schemaVersion);
   for (const index of missing) {
     const sql = declarations.get(index);
     if (sql === undefined) continue;
@@ -30,9 +31,10 @@ export function restoreMissingIndexes(db: DatabaseSync): void {
   }
 }
 
-function expectedIndexNames(): string[] {
+function expectedIndexNames(schemaVersion: number): string[] {
   const names = new Set<string>();
-  for (const changes of Object.values<Record<string, string | null>>(schemaHistory)) {
+  for (const [version, changes] of Object.entries<Record<string, string | null>>(schemaHistory)) {
+    if (Number(version) > schemaVersion) break;
     for (const [key, sql] of Object.entries(changes)) {
       if (!key.startsWith(INDEX_KEY_PREFIX)) continue;
       const name = key.slice(INDEX_KEY_PREFIX.length);
@@ -43,10 +45,10 @@ function expectedIndexNames(): string[] {
   return [...names];
 }
 
-function declaredIndexes(): Map<string, string> {
+function declaredIndexes(throughVersion: number): Map<string, string> {
   const db = new DatabaseSync(":memory:");
   try {
-    applyOpenBotMigrations(db);
+    applyOpenBotMigrations(db, { throughVersion });
     return readIndexes(db);
   } finally {
     db.close();

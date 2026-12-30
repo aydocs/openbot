@@ -1,7 +1,6 @@
-// @vitest-environment node
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { CRM_TABLES_AFTER_MIGRATION } from "./crm/crm-schema";
+import { CRM_TABLES_AFTER_MIGRATION } from "./crm-migration-tables";
 import { schemaVersionsThatChange } from "./migration-harness";
 import { THREAD_EVENT_COMPACTION_TABLES_AFTER_MIGRATION } from "./migrations/0065-thread-event-compaction";
 import { LATEST_SCHEMA_VERSION, migrateOpenBotDatabase } from "./openbot-database-schema";
@@ -43,6 +42,7 @@ const EMPTY_WORKFLOW_TABLES = {
   proactive_assistance: [],
   agent_routine_models: [],
   agent_thread_models: [],
+  thread_context_usage: [],
   proactive_assistance_accounts: [],
   projection_pinned_thread_messages: [],
   sync_message_changes: [],
@@ -114,7 +114,13 @@ function withLaterColumns(before: Contents): Contents {
       workflow_steps: before.workflow_steps.map((row) => ({ ...row, settings_json: null, sources_json: null })),
     }),
     ...(before.workflows && {
-      workflows: before.workflows.map((row) => ({ ...row, paused: 0, concurrency_mode: "skip", concurrency_limit: 3 })),
+      workflows: before.workflows.map((row) => ({
+        ...row,
+        paused: 0,
+        concurrency_mode: "skip",
+        concurrency_limit: 3,
+        concurrency_chosen: 0,
+      })),
     }),
     ...(before.projection_messaging_allowed_senders && {
       projection_messaging_allowed_senders: before.projection_messaging_allowed_senders.map((row) => ({
@@ -314,6 +320,7 @@ const EMPTY_V54_TABLES = {
   proactive_assistance: [],
   agent_routine_models: [],
   agent_thread_models: [],
+  thread_context_usage: [],
   proactive_assistance_accounts: [],
   projection_pinned_thread_messages: [],
   sync_message_changes: [],
@@ -757,6 +764,7 @@ describe("workflow email migration", () => {
       proactive_assistance: [],
       agent_routine_models: [],
       agent_thread_models: [],
+      thread_context_usage: [],
       proactive_assistance_accounts: [],
     });
     expectHealthy(db);
