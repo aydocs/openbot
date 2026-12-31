@@ -465,6 +465,7 @@ export class TeamWebRtcHostPeer {
   #peerBinding: { localFingerprint: string; remoteFingerprint: string } | null = null;
   #sessionBinding: { localFingerprint: string; remoteFingerprint: string } | null = null;
   #authenticationCompletion: {
+    binding: { localFingerprint: string; remoteFingerprint: string };
     claims: VerifiedRemoteSessionTicket;
     clientNonce: string;
     hostNonce: string;
@@ -607,6 +608,8 @@ export class TeamWebRtcHostPeer {
   readonly #onConnected = (peerId: string, binding?: { localFingerprint: string; remoteFingerprint: string }): void => {
     if (peerId !== this.#peerId) return;
     this.#peerBinding = binding ?? null;
+    this.#authenticationCompletion = null;
+    if (this.#linkHostId) this.#dispatch(this.#closeLocalSession(false));
     this.#resumeBoundSession(peerId, binding);
     const early = this.#earlyAuthentication;
     this.#earlyAuthentication = null;
@@ -690,10 +693,12 @@ export class TeamWebRtcHostPeer {
       return;
     }
     if (authFrame?.type === "auth-complete") {
+      const binding = this.#peerBinding;
       this.#dispatch(
         this.#completeAuthentication(peerId, authFrame).pipe(
           Effect.catchCause((cause) =>
-            this.#closeAfterFailure(
+            this.#closeSignInAfterFailure(
+              binding,
               peerId,
               cause,
               (reason) => `A remote client did not pass the ${authFrame.type} sign-in step (${reason}).`,
@@ -735,10 +740,12 @@ export class TeamWebRtcHostPeer {
   };
 
   #beginAuthentication(peerId: string, frame: Extract<TeamProtocolV2AuthFrame, { type: "auth-init" }>): void {
+    const binding = this.#peerBinding;
     this.#dispatch(
       this.#handleAuthentication(peerId, frame).pipe(
         Effect.catchCause((cause) =>
-          this.#closeAfterFailure(
+          this.#closeSignInAfterFailure(
+            binding,
             peerId,
             cause,
             (reason) => `A remote client did not pass the ${frame.type} sign-in step (${reason}).`,
@@ -829,6 +836,8 @@ export class TeamWebRtcHostPeer {
     ) {
       return yield* new RemoteWorkflowError({ cause: new Error("The client proof of possession is invalid.") });
     }
+    if (this.#peerBinding !== binding)
+      return yield* new RemoteWorkflowError({ cause: new Error("Remote authentication was cancelled.") });
     const hostNonce = randomBytes(32).toString("base64url");
     const responseTranscript = teamProtocolV2AuthenticationTranscript({
       hostId: this.#hostId,
@@ -840,7 +849,7 @@ export class TeamWebRtcHostPeer {
       clientFingerprint: binding.remoteFingerprint,
       hostFingerprint: binding.localFingerprint,
     });
-    this.#authenticationCompletion = { claims, clientNonce: frame.clientNonce, hostNonce };
+    this.#authenticationCompletion = { binding, claims, clientNonce: frame.clientNonce, hostNonce };
     yield* HostPeerTransport.use((transport) =>
       transport.send(
         peerId,
@@ -879,9 +888,10 @@ export class TeamWebRtcHostPeer {
     this.#sessionPreparation = null;
     if (!this.#localSessionToken && !this.#linkHostId)
       return yield* new RemoteWorkflowError({ cause: new Error("The remote session did not open.") });
-    if (!this.#peerBinding)
-      return yield* new RemoteWorkflowError({ cause: new Error("The WebRTC fingerprint binding is unavailable.") });
-    this.#sessionBinding = { ...this.#peerBinding };
+    yield* this.#bridge.confirmSignIn(peerId);
+    if (this.#peerBinding !== completion.binding)
+      return yield* new RemoteWorkflowError({ cause: new Error("Remote authentication was cancelled.") });
+    this.#sessionBinding = { ...completion.binding };
     this.#setPeerAuthenticated(peerId, true);
     const compatibility = frame.compatibilityRequest
       ? yield* this.#inlineCompatibility(frame.compatibilityRequest)
@@ -1846,6 +1856,17 @@ export class TeamWebRtcHostPeer {
       );
     yield* this.#failProtocol(peerId);
   });
+
+  #closeSignInAfterFailure(
+    binding: { localFingerprint: string; remoteFingerprint: string } | null,
+    peerId: string,
+    cause: Cause.Cause<RemoteWorkflowError>,
+    describe: (reason: string) => string,
+  ) {
+    return this.#peerBinding && this.#peerBinding !== binding
+      ? Effect.void
+      : this.#closeAfterFailure(peerId, cause, describe);
+  }
 
   readonly #failProtocol = Effect.fn("TeamHostPeer.failProtocol")(function* (this: TeamWebRtcHostPeer, peerId: string) {
     if (peerId !== this.#peerId) return;
