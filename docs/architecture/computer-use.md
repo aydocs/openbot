@@ -295,7 +295,12 @@ On Windows, the desktop ("Program Manager") stays below all other windows, also 
 focus, and the driver does not list the taskbar. `windowsDesktopAt` thus takes the desktop as the
 target when no listed window covers the point. `#desktopInput` reads the windows again and sends
 each click or drag with `scope: "desktop"`. While an app window is open, a step can have only one.
-The driver does not check that input for a covering window. Glide sends it only on the main display.
+The driver does not check that input for a covering window, so Glide looks at the windows of all
+displays. It sends the input only on the main display.
+
+After a click on the taskbar, `keysNeedWindow` refuses text and keys until Glide clicks in a window
+or a new app window opens. Glide never types in Start or Search: the driver lists them below all
+other windows, and they can start an app that Glide must not control.
 
 A successful driver call confirms delivery of the input. The client can check the visible result
 with a new picture. The driver session ends after a short idle period or on Stop.

@@ -145,6 +145,10 @@ const isSensitiveApp = (name: string) => sensitiveApp.test(name) || settingsApp.
 const refusesName = (name: string) => isSensitiveApp(name) || /openbot/iu.test(name);
 const offLimits = ({ pid, appName }: AssistantTarget) => pid === process.pid || isSensitiveApp(appName);
 const systemDialogApp = "UserNotificationCenter";
+const startOrSearch = /^(?:searchhost|searchapp|searchui|startmenuexperiencehost)$/u;
+const isStartOrSearch = ({ appName }: Pick<AssistantTarget, "appName">) => startOrSearch.test(programName(appName));
+const sendsKeys = (action: AssistantAction) =>
+  action.kind === "type" || (action.kind === "key" && action.name !== "escape");
 const WINDOW_RETURN_MS = 3_000;
 const WINDOW_RETURN_POLL_MS = 100;
 const WINDOW_RAISE_MS = 1_000;
@@ -354,6 +358,7 @@ export class ScreenAssistantDesktop {
   #keptWidth: (PreparedClick & { expires: number }) | null = null;
   #passedPopover: number | null = null;
   #desktopFocus: DesktopFocus | null = null;
+  #afterTaskbar: { above: number | null } | null = null;
   #coveredAreas: Rectangle[] = [];
   #systemPrompts: Rectangle[] = [];
   #pageOnOtherDisplay = false;
@@ -385,6 +390,7 @@ export class ScreenAssistantDesktop {
     this.#keptWidth = null;
     this.#passedPopover = null;
     this.#desktopFocus = null;
+    this.#afterTaskbar = null;
     this.#appOnOtherDisplay = null;
   }
 
@@ -447,6 +453,21 @@ export class ScreenAssistantDesktop {
     );
   }
 
+  #opensOnTop(window: DriverWindow): number {
+    return this.#afterTaskbar && isStartOrSearch(window) ? 1 : 0;
+  }
+
+  keysNeedWindow(target: AssistantTarget | null, actions: readonly AssistantAction[]): boolean {
+    if (!this.#afterTaskbar || !target || !actions.some(sendsKeys)) return false;
+    if (isStartOrSearch(target)) return true;
+    const first = actions.find((action) => action.kind !== "wait");
+    return (
+      !!first &&
+      !pointsOf(first).length &&
+      (this.isWindowsDesktop(target) || target.windowId === this.#afterTaskbar.above)
+    );
+  }
+
   leaveWindowsDesktop(): void {
     if (this.#desktopFocus) this.#desktopFocus.active = false;
   }
@@ -481,7 +502,7 @@ export class ScreenAssistantDesktop {
                 window.bounds.width > 40 &&
                 window.bounds.height > 32,
             )
-            .sort((a, b) => b.zIndex - a.zIndex)
+            .sort((a, b) => this.#opensOnTop(b) - this.#opensOnTop(a) || b.zIndex - a.zIndex)
             .map((window, index) => ({
               pid: window.pid,
               windowId: window.windowId,
@@ -529,7 +550,7 @@ export class ScreenAssistantDesktop {
   }
 
   #aboveDesktop(windows: readonly AssistantTarget[]): number | null {
-    return windows.find((window) => !this.isWindowsDesktop(window))?.windowId ?? null;
+    return windows.find((window) => this.#onDisplay(window) && !this.isWindowsDesktop(window))?.windowId ?? null;
   }
 
   #windowAt(windows: readonly AssistantTarget[], at: Point): AssistantTarget | undefined {
@@ -541,17 +562,18 @@ export class ScreenAssistantDesktop {
     actions: readonly AssistantAction[],
     target: AssistantTarget | null,
   ) {
-    const windows = yield* this.#windows();
+    const windows = yield* this.#windowsOnAllDisplays();
     const desktop = windows.findLast((window) => this.isWindowsDesktop(window));
     const points = actions.flatMap(pointsOf);
     if (!desktop || !points.some((at) => this.#windowAt(windows, at) === desktop)) return null;
     if (!this.#onMainDisplay()) return "otherDisplay" as const;
     if (!points.every((at) => this.#windowAt(windows, at) === desktop)) return "blocked" as const;
+    const taskbar = !points.every((at) => this.#inWorkArea(at));
+    if (taskbar && actions.some(sendsKeys)) return "blocked" as const;
     const above = this.#aboveDesktop(windows);
     if (above === null) return desktop;
     const [input, ...others] = actions.filter((action) => pointsOf(action).length);
     const first = actions.find((action) => action.kind !== "wait");
-    const taskbar = !points.every((at) => this.#inWorkArea(at));
     if (
       others.length ||
       (input?.kind !== "click" && input?.kind !== "drag") ||
@@ -587,9 +609,12 @@ export class ScreenAssistantDesktop {
   ) {
     if (!this.#onMainDisplay()) return yield* Effect.fail(changed());
     if (action.kind === "drag") yield* this.#focusWindowsDesktop(desktop);
-    const windows = yield* this.#windows();
+    const windows = yield* this.#windowsOnAllDisplays();
     if (!pointsOf(action).every((at) => this.#windowAt(windows, at)?.windowId === desktop.windowId))
       return yield* Effect.fail(this.#unreachable(action));
+    this.#afterTaskbar = this.#inWorkArea(action)
+      ? null
+      : { above: this.#aboveDesktop(windows.filter((window) => !isStartOrSearch(window))) };
     const modifier = action.modifier ? { modifier: [action.modifier] } : {};
     const from = this.#screenPoint(action);
     if (action.kind === "click")
@@ -1163,7 +1188,10 @@ export class ScreenAssistantDesktop {
     this.#scrollSize = null;
     if (action.kind === "wait") return yield* Effect.sleep(action.ms);
     if (action.kind === "inspect" || action.kind === "readPage" || action.kind === "display") return;
-    if (action.kind === "launch" || action.kind === "focus" || action.kind === "open") this.#desktopFocus = null;
+    if (action.kind === "launch" || action.kind === "focus" || action.kind === "open") {
+      this.#desktopFocus = null;
+      this.#afterTaskbar = null;
+    }
     if (action.kind === "launch" || action.kind === "focus")
       return yield* this.#activate(action.app, action.kind === "launch");
     if (action.kind === "open") {
@@ -1204,6 +1232,7 @@ export class ScreenAssistantDesktop {
     const target = { pid, window_id: windowId };
     if ((action.kind === "click" || action.kind === "drag") && this.isWindowsDesktop(current))
       return yield* this.#desktopInput(current, action);
+    if (pointsOf(action).length && !isStartOrSearch(current)) this.#afterTaskbar = null;
     if (button && action.kind === "click" && plainClick(action)) {
       const press = this.checkButton(current, button).pipe(
         Effect.flatMap((verified) =>

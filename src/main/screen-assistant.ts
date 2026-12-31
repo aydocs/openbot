@@ -116,6 +116,7 @@ export interface ScreenAssistantOptions {
     | "isWindowsDesktop"
     | "windowsDesktopAt"
     | "leaveWindowsDesktop"
+    | "keysNeedWindow"
     | "promptCovers"
     | "focusAt"
     | "returnToWindow"
@@ -272,6 +273,8 @@ const APPROVED_WINDOW_CHANGED =
   "The user approved the last step, but the content of the window changed before that, so Glide sent nothing. Inspect this fresh picture. If the same step is still right, use mode confirm again.";
 const DESKTOP_ONE_INPUT =
   "Your last step used the Windows desktop or taskbar together with another window or other input, so Glide sent no input. Click one item of the desktop or taskbar, or drag from one free place of the desktop to another, in a step of its own.";
+const KEYS_AFTER_TASKBAR =
+  "Glide sent no input. After a click on the taskbar it is not sure which window gets the keys, and it does not type in Start or Search. To open an app, use launch. To write in an app, click in its window first.";
 const DESKTOP_CHANGED =
   "The place of your last step looked different when Glide was ready to click, so Glide sent no input. Inspect this fresh picture and plan the step again.";
 const DESKTOP_OTHER_DISPLAY =
@@ -2157,6 +2160,7 @@ export class ScreenAssistant {
         raised = !!image?.tiles && (yield* this.#looksSame(plan, target, image.tiles));
         if (!raised) refusal = DESKTOP_CHANGED;
       }
+      if (!started && desktop.keysNeedWindow(target, planned)) refusal = KEYS_AFTER_TASKBAR;
       if (refusal) {
         logger.info("Glide sent no input to the Windows desktop.", { refocused });
         if (++refocused > WINDOW_RECOVERIES) {

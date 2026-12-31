@@ -1259,18 +1259,60 @@ async function checkWindowsDesktop() {
   await turn(
     "Write in the note.",
     { ...actions("Open Notes", click(500, 630)), mode: "continue" },
-    actions("Write", { kind: "type", text: "Milk" }),
+    { ...actions("Write", { kind: "type", text: "Milk" }), mode: "continue" },
+    actions("Write", click(600, 200), { kind: "type", text: "Milk" }),
   );
-  events.off("action", visible);
+  assert.match(requests.at(-1) ?? "", /click in its window first/u);
   assert.deepEqual(
     inputs(start)
       .filter(([name]) => name !== "bring_to_front")
       .map(([name, window]) => [name, window]),
     [
       ["click", "desktop"],
+      ["click", 42],
       ["type_text", 42],
     ],
   );
+  const search = row(5200, 600, "SearchHost.exe", "Search", -1, { x: 80, y: 80, width: 640, height: 800 });
+  const calculator = row(5300, 700, "calc.exe", "Calculator", 30, { x: 80, y: 80, width: 400, height: 400 });
+  for (const opened of [search, calculator]) {
+    shellWindows = [notes, wallpaper];
+    start = received.length;
+    events.once("action", () => {
+      shellWindows = [notes, wallpaper, opened];
+    });
+    const write = { ...actions("Write", { kind: "type", text: "calculator" }), mode: "continue" };
+    const inSearch = actions("Search", click(200, 200), { kind: "type", text: "calculator" });
+    await turn(
+      "Find the calculator.",
+      { ...actions("Open it", click(500, 630)), mode: "continue" },
+      ...(opened === search ? [write, inSearch, reply("I cannot type there.")] : [{ ...write, mode: "done" }]),
+    );
+    assert.deepEqual(
+      inputs(start)
+        .filter(([name]) => name !== "bring_to_front")
+        .map(([name, window]) => [name, window]),
+      opened === search
+        ? [["click", "desktop"]]
+        : [
+            ["click", "desktop"],
+            ["type_text", 700],
+          ],
+    );
+    if (opened === search) assert.match(requests.at(-1) ?? "", /does not type in Start or Search/u);
+  }
+  events.off("action", visible);
+  checked("After a click on Start or Search, no text goes to the app behind it. A new app window gets the text.");
+
+  shellWindows = [
+    notes,
+    row(5100, 610, "powershell.exe", "PowerShell", 5, { x: 1450, y: 300, width: 1400, height: 600 }),
+    { ...wallpaper, bounds: { x: 0, y: 0, width: 3200, height: 1024 } },
+  ];
+  start = received.length;
+  await turn("Open the folder.", actions("Open the folder", click(950, 300)), reply("A window covers it."));
+  assert.deepEqual(inputs(start), []);
+  checked("A window that is mostly on another display gets no click for the desktop.");
   shellWindows = [folder, notes, { ...wallpaper, window_id: 502 }].map((window) =>
     window === folder
       ? { ...folder, title: "Program Manager", bounds: { x: 900, y: 80, width: 480, height: 480 } }
@@ -1280,7 +1322,7 @@ async function checkWindowsDesktop() {
   assert.equal((await turn("Open the folder.", actions("Open the folder", icon))).error, null);
   assert.deepEqual(inputs(start), [["click", "desktop", 160, 160]]);
   checked(
-    "After a click on the taskbar, text goes to the app. A folder with the name of the desktop is not the desktop.",
+    "After a click on the taskbar, Glide clicks in the app before it writes. A folder with the name of the desktop is not the desktop.",
   );
 
   shellWindows = [wallpaper];

@@ -750,6 +750,7 @@ async function runChecks() {
       isWindowsDesktop: () => false,
       windowsDesktopAt: () => Effect.succeed(null),
       leaveWindowsDesktop: () => {},
+      keysNeedWindow: () => false,
       focusAt: () => Effect.succeed(null),
       returnToWindow: () => Effect.succeed(currentFront),
       inputWindow: () => Effect.succeed(currentFront),

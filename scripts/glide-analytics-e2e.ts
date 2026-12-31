@@ -215,6 +215,7 @@ async function run() {
       isWindowsDesktop: () => false,
       windowsDesktopAt: () => Effect.succeed(null),
       leaveWindowsDesktop: () => {},
+      keysNeedWindow: () => false,
       focusAt: () => Effect.succeed(null),
       returnToWindow: () => Effect.succeed(null),
       inputWindow: () => Effect.succeed(null),
