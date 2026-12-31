@@ -682,10 +682,11 @@ function createController({
         return;
       }
       void haptics.impact("light");
-      if (phase === "speaking" && !talkedOverReply) silencedTurn = currentReply;
-      else
-        silenceNextReplyUntil =
-          phase === "speaking" ? performance.now() + REPLY_CONTINUES_MS : Number.POSITIVE_INFINITY;
+      if (phase === "thinking") silenceNextReplyUntil = Number.POSITIVE_INFINITY;
+      else {
+        silencedTurn = currentReply;
+        if (talkedOverReply) silenceNextReplyUntil = performance.now() + REPLY_CONTINUES_MS;
+      }
       setReplyAudible(false);
       setPhase("listening");
       showCaption();

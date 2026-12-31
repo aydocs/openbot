@@ -451,7 +451,7 @@ export function createCodexLiveConversation(
   });
 
   function holdReply(): void {
-    silenceNextReplyUntil = 0;
+    if (silenceNextReplyUntil !== Number.POSITIVE_INFINITY) silenceNextReplyUntil = 0;
     if (step !== "speaking" && (step !== "thinking" || awaitingAgent)) return;
     holding = true;
     talkedOverReply = false;
@@ -494,9 +494,11 @@ export function createCodexLiveConversation(
       return;
     }
     if (step !== "speaking" && step !== "thinking") return;
-    if (step === "speaking" && !talkedOverReply) silencedTurn = currentReply;
-    else
-      silenceNextReplyUntil = step === "speaking" ? performance.now() + REPLY_CONTINUES_MS : Number.POSITIVE_INFINITY;
+    if (step === "thinking") silenceNextReplyUntil = Number.POSITIVE_INFINITY;
+    else {
+      silencedTurn = currentReply;
+      if (talkedOverReply) silenceNextReplyUntil = performance.now() + REPLY_CONTINUES_MS;
+    }
     setReplyMuted(true);
     setStep("listening");
   }
