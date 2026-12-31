@@ -28,6 +28,7 @@ export const GOODBYE_LIMIT_MS = 8_000;
 const GOODBYE_START_MS = 3_000;
 const GOODBYE_TAIL_MS = 600;
 const ENDING_LENGTH_LIMIT = 120;
+const REPLY_ECHO_MS = 2_000;
 
 const SHARED_ENDINGS = ["bye", "bye bye", "goodbye"];
 const SHARED_APPROVALS = ["ok", "okay"];
@@ -1103,7 +1104,14 @@ export function voiceCallEnding(
   return agentReplied && onlyEndsCall(heard, CIAO, agentName ?? "") ? { language: "it", goodbye: CIAO.goodbye } : null;
 }
 
+export function startsWithCiao(reply: string): boolean {
+  return /^(?:ciao|chao|chau|tchau)(?: |$)/u.test(spokenForm(reply));
+}
+
 export function createCallReplies(): CallReplies {
+  let agentLine = "";
+  let agentLineAt = Number.NEGATIVE_INFINITY;
+  let agentLineOpen = false;
   let userSpoke = false;
   let userLineOpen = false;
   let agentSpoke = false;
@@ -1114,15 +1122,22 @@ export function createCallReplies(): CallReplies {
       const hasWords = text.trim() !== "";
       if (role === "user") {
         if (hasWords && !userLineOpen) {
-          repliedBefore = replied;
+          const overReply = agentLineOpen || performance.now() - agentLineAt <= REPLY_ECHO_MS;
+          repliedBefore = replied && !(overReply && startsWithCiao(agentLine));
           userSpoke = true;
           userLineOpen = true;
         }
         if (final) userLineOpen = false;
         return;
       }
-      if (hasWords) agentSpoke = true;
+      if (hasWords) {
+        if (!agentLineOpen) agentLineAt = performance.now();
+        agentLine = final || !agentLineOpen ? text : agentLine + text;
+        agentLineOpen = true;
+        agentSpoke = true;
+      }
       if (!final) return;
+      agentLineOpen = false;
       if (agentSpoke && userSpoke) replied = true;
       agentSpoke = false;
     },

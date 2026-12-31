@@ -1775,11 +1775,20 @@ try {
   const beforeCiao = delivered.length;
   await request("ciao-first", "Ciao.");
   assert.equal(delivered.length, beforeCiao + 1, '"ciao" as the first words goes to the agent (#46752)');
-  server.voiceSays("Ciao!");
+  server.voiceSays("Prego. A domani.");
+  server.voiceSays("Ciao! Come", false);
+  await request("ciao-echo", "Ciao.");
+  assert.equal(
+    delivered.length,
+    beforeCiao + 2,
+    '"ciao" over a reply that starts with "ciao" is not a goodbye (#46752)',
+  );
+  server.voiceSays("Ciao! Come posso aiutarti?");
+  server.voiceSays("Prego. A domani.");
   server.userSays("Ciao.");
   server.handoff("ciao-last", "Ciao.");
   await setImmediate();
-  assert.equal(delivered.length, beforeCiao + 1, '"ciao" after a reply is a goodbye (#46752)');
+  assert.equal(delivered.length, beforeCiao + 2, '"ciao" after a reply is a goodbye (#46752)');
   const afterCiao = await Effect.runPromise(voice.stop(ciaoCall.sessionId, owner.memberId));
   assert.equal(afterCiao.unsentWords, "");
   assert.equal(

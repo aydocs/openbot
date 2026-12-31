@@ -12,7 +12,12 @@ import {
   type VoiceModelId,
   type VoiceModelStatus,
 } from "@openbot/contracts/ipc";
-import { GOODBYE_LIMIT_MS, type VoiceCallEnding, voiceCallEnding } from "@openbot/contracts/voice-call-ending";
+import {
+  GOODBYE_LIMIT_MS,
+  startsWithCiao,
+  type VoiceCallEnding,
+  voiceCallEnding,
+} from "@openbot/contracts/voice-call-ending";
 import type { VoicePhase } from "@openbot/ui/features/conversation/VoicePill";
 import { currentText } from "@openbot/ui/text";
 import {
@@ -1366,7 +1371,8 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       if (!quick && !disposed && own === generation) resumeListening();
       return;
     }
-    const ending = voiceCallEnding(text, deps.agentName(), agentReplied);
+    const mayHearCiao = held && !talk.push() && startsWithCiao(reading()?.part ?? "");
+    const ending = voiceCallEnding(text, deps.agentName(), agentReplied && !mayHearCiao);
     if (current.interrupted && !ending) {
       deps.keepWords(text);
       if (disposed) keptAfterEnd = true;

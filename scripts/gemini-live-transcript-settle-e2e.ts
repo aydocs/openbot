@@ -2677,6 +2677,57 @@ check(
   { endings: endings - endingsBeforeCiao, asks: asks.slice(asksBeforeCiao), microphone: microphoneAfterCiao },
 );
 
+const ciaoReply = "Ciao! Come posso aiutarti?";
+async function afterGreeting(run: (call: SocketStub) => void, greeting = heardAs("Ciao")): Promise<number> {
+  track.enabled = true;
+  const call = await startCall();
+  const before = endings;
+  receiveAll(call, ...greeting);
+  replyPart(call, ciaoReply);
+  run(call);
+  advance(10_000);
+  await Bun.sleep(0);
+  const ended = endings - before;
+  if (ended === 0) disposeConversation();
+  await Bun.sleep(0);
+  advance(5_000);
+  return ended;
+}
+const echoEndings: Record<string, number> = {};
+for (const delay of [300, 1_000, 1_800])
+  echoEndings[`cut off after ${delay} ms`] = await afterGreeting((call) => {
+    advance(delay);
+    receiveAll(call, speechStarts, interrupts, speechEnds, transcript("Ciao"));
+    replyPart(call, "Dimmi pure.");
+    call.receive(turnComplete);
+  });
+echoEndings["written in parts"] = await afterGreeting((call) => {
+  advance(300);
+  receiveAll(call, speechStarts, transcript("Ciao"), turnComplete, transcript(" come posso aiutarti"));
+});
+echoEndings["with no speech events"] = await afterGreeting(
+  (call) => {
+    receiveAll(call, interrupts, transcript("Ciao"));
+    replyPart(call, "Dimmi pure.");
+    call.receive(turnComplete);
+  },
+  [transcript("Ciao")],
+);
+check(
+  'a reply that starts with "ciao" and comes back through the microphone does not end the call (#46752)',
+  Object.values(echoEndings).every((ended) => ended === 0),
+  echoEndings,
+);
+const endedAfterReply = await afterGreeting((call) => {
+  call.receive(turnComplete);
+  conversation?.interrupt();
+  advance(2_000);
+  say(call, "Ciao");
+  replyPart(call, "Ciao!");
+  call.receive(turnComplete);
+});
+check('"ciao" from the user after such a reply is over ends the call (#46752)', endedAfterReply === 1, endedAfterReply);
+
 await mkdir(OUT, { recursive: true });
 await writeFile(join(OUT, "report.json"), `${JSON.stringify({ checks, asks }, null, 2)}\n`);
 process.stdout.write(

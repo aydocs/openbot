@@ -1313,7 +1313,7 @@ const settleTranscript = Effect.fn("LiveVoice.settleTranscript")(function* (
 
 function trackTranscript(session: LiveSession, role: LiveVoiceLine["role"], final: boolean, text: string): void {
   const clean = text.trim();
-  session.callReplies.hear(role, text, final);
+  if (text) session.callReplies.hear(role, text, final);
   trackLine(session, role, final, text, clean);
   if (role !== "user" || !clean) return;
   Deferred.doneUnsafe(session.userSpoke, Effect.void);
