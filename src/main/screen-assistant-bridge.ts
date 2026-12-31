@@ -138,6 +138,7 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     toDesktop,
     fromDesktop,
     display: currentDisplay,
+    workArea: () => currentWorkArea,
     coveringWindows,
     target: { serverId, agentId: GLIDE_USAGE_ID },
     agentName: name,

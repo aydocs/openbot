@@ -294,7 +294,7 @@ a refused drag with the system pointer.
 On Windows, the desktop ("Program Manager") stays below all other windows, also when it has the
 focus, and the driver does not list the taskbar. `windowsDesktopAt` thus takes the desktop as the
 target when no listed window covers the point. `#desktopInput` reads the windows again and sends
-one click or drag with `scope: "desktop"`. The driver does not check that input for a covering
+each click or drag with `scope: "desktop"`. While an app window is open, a step can have only one. The driver does not check that input for a covering
 window. Glide sends it only on the main display.
 
 A successful driver call confirms delivery of the input. The client can check the visible result

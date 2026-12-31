@@ -212,6 +212,7 @@ const desktop = new ScreenAssistantDesktop({
   get windowsDesktop() {
     return shellWindows !== null;
   },
+  workArea: () => ({ x: 0, y: 0, width: 1600, height: 976 }),
   nativeButtons: () => true,
   frontmostApp: (pid) => activePid === pid,
   wheelReversed: () => Effect.succeed(false),
@@ -1250,6 +1251,66 @@ async function checkWindowsDesktop() {
   assert.equal(latest().error, null);
   assert.deepEqual(inputs(start).at(-1), ["click", "desktop", 160, 160]);
   checked("Private mode and approvals also apply to the Windows desktop.");
+
+  start = received.length;
+  events.on("action", visible);
+  await turn(
+    "Write in the note.",
+    { ...actions("Open Notes", click(500, 630)), mode: "continue" },
+    actions("Write", { kind: "type", text: "Milk" }),
+  );
+  events.off("action", visible);
+  assert.deepEqual(
+    inputs(start)
+      .filter(([name]) => name !== "bring_to_front")
+      .map(([name, window]) => [name, window]),
+    [
+      ["click", "desktop"],
+      ["type_text", 42],
+    ],
+  );
+  shellWindows = [folder, notes, { ...wallpaper, window_id: 502 }].map((window) =>
+    window === folder
+      ? { ...folder, title: "Program Manager", bounds: { x: 900, y: 80, width: 480, height: 480 } }
+      : window,
+  );
+  start = received.length;
+  assert.equal((await turn("Open the folder.", actions("Open the folder", icon))).error, null);
+  assert.deepEqual(inputs(start), [["click", "desktop", 160, 160]]);
+  checked(
+    "After a click on the taskbar, text goes to the app. A folder with the name of the desktop is not the desktop.",
+  );
+
+  shellWindows = [wallpaper];
+  start = received.length;
+  const several = actions("Select two items", { kind: "key", name: "escape" }, icon, click(100, 200));
+  assert.equal((await turn("Select both.", several)).error, null);
+  assert.deepEqual(
+    inputs(start).map(([name, window]) => [name, window]),
+    [
+      ["press_key", 500],
+      ["click", "desktop"],
+      ["click", "desktop"],
+    ],
+  );
+  for (const locked of [false, true]) {
+    shellWindows = [wallpaper];
+    fixedFrame = 70;
+    if (locked) await turn("Only this app.");
+    start = received.length;
+    const answer = await hold("Open the folder.", actions("Open the folder", locked ? click(500, 200) : icon));
+    if (!locked) plans.push(reply("A window opened there."));
+    shellWindows = [locked ? { ...notes, bounds: wallpaper.bounds } : folder, wallpaper];
+    fixedFrame = 71;
+    answer();
+    await idle();
+    assert.deepEqual(inputs(start), []);
+    plans.length = 0;
+    if (locked) await turn("Unlock.");
+  }
+  checked(
+    "With only the desktop open, a step can have more inputs. A window that opens during the answer gets no click.",
+  );
 
   display.x = originalDisplay;
   desktop.setDisplay(display);

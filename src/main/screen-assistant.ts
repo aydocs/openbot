@@ -271,11 +271,11 @@ const UNMARKED_STEP =
 const APPROVED_WINDOW_CHANGED =
   "The user approved the last step, but the content of the window changed before that, so Glide sent nothing. Inspect this fresh picture. If the same step is still right, use mode confirm again.";
 const DESKTOP_ONE_INPUT =
-  "Your last step used the Windows desktop or taskbar together with another window or another click, so Glide sent no input. Click one item of the desktop or taskbar, or drag from one free place of the desktop to another, in a step of its own.";
+  "Your last step used the Windows desktop or taskbar together with another window or other input, so Glide sent no input. Click one item of the desktop or taskbar, or drag from one free place of the desktop to another, in a step of its own.";
 const DESKTOP_CHANGED =
-  "The Windows desktop or taskbar looked different when Glide was ready to click, so Glide sent no input. Inspect this fresh picture and plan the step again.";
+  "The place of your last step looked different when Glide was ready to click, so Glide sent no input. Inspect this fresh picture and plan the step again.";
 const DESKTOP_OTHER_DISPLAY =
-  "Glide sent no input, because it can click the Windows desktop and taskbar only on the main display. Say this to the user in one short sentence. No more inputs.";
+  "Your last step pointed at the Windows desktop or taskbar of a display that is not the main one. Glide sent no input, because it can click them only on the main display. Act inside the front window, or say this to the user in one short sentence.";
 const APPROVED_CHANGE_LIMIT = 0.03;
 const DRAWING_COVERED =
   "Your drawing starts, ends or writes on a button, so Glide drew nothing. Glide only selected the drawing tool, because an empty board hides its welcome buttons then. Inspect this fresh picture and plan the drawing again. Keep the position if the buttons are gone. Otherwise draw in an area without buttons.";
@@ -1258,7 +1258,7 @@ export class ScreenAssistant {
   );
 
   readonly #front = Effect.fn("ScreenAssistant.front")(function* (this: ScreenAssistant, check: boolean) {
-    const current = yield* this.#options.desktop.front();
+    const current = yield* this.#options.desktop.front(!check);
     if (check && this.#target && (!current || !sameAssistantWindow(this.#target, current)))
       return yield* Effect.fail(windowChanged());
     this.#target = current;
@@ -1691,7 +1691,7 @@ export class ScreenAssistant {
     window: AssistantTarget,
     seen: ScreenTiles,
   ) {
-    const { desktop, surface } = this.#options;
+    const { desktop } = this.#options;
     const first = actions.find((action) => action.kind !== "wait");
     if (
       !first ||
@@ -1700,6 +1700,16 @@ export class ScreenAssistant {
       !desktop.containsPoints(actions, window)
     )
       return false;
+    return yield* this.#looksSame({ actions, edits }, window, seen);
+  });
+
+  readonly #looksSame = Effect.fn("ScreenAssistant.looksSame")(function* (
+    this: ScreenAssistant,
+    { actions = [], edits }: Pick<AssistantPlan, "actions" | "edits">,
+    window: AssistantTarget,
+    seen: ScreenTiles,
+  ) {
+    const { desktop, surface } = this.#options;
     this.#target = window;
     const front = yield* Effect.result(
       desktop.returnToWindow(this.#front(true), window, { used: true }, WINDOW_FOCUS_MS),
@@ -2125,32 +2135,36 @@ export class ScreenAssistant {
       const onDesktop = !!target && desktop.isWindowsDesktop(target);
       const shell =
         !started && (outside || (onDesktop && planned.some((action) => pointsOf(action).length)))
-          ? yield* desktop.windowsDesktopAt(planned)
+          ? yield* desktop.windowsDesktopAt(planned, target)
           : null;
-      if (shell === "otherDisplay") {
-        this.#queue.length = 0;
-        verify = true;
-        lookAgain(DESKTOP_OTHER_DISPLAY);
-        continue;
-      }
-      if (shell) {
-        const window = shell === "blocked" ? null : shell;
-        raised = !!window && !!image?.tiles && (yield* this.#planFitsWindow(plan, window, image.tiles));
-        logger.info("Glide uses the Windows desktop for a step.", { planned: raised });
-        if (!raised && refocused < WINDOW_RECOVERIES) {
-          refocused++;
-          lookAgain(window ? DESKTOP_CHANGED : DESKTOP_ONE_INPUT);
-          checkWindow = false;
-          continue;
-        }
-        if (!raised) return yield* Effect.fail(windowChanged());
-        target = window;
+      let refusal = shell === "blocked" ? DESKTOP_ONE_INPUT : shell === "otherDisplay" ? DESKTOP_OTHER_DISPLAY : null;
+      if (shell && shell !== "blocked" && shell !== "otherDisplay") {
+        target = shell;
         outside = undefined;
-      } else if (onDesktop && !started && planned.some((action) => pointsOf(action).length)) {
+      } else if (!shell && onDesktop && !started && planned.some((action) => pointsOf(action).length)) {
+        if (this.#lockedApp) {
+          this.#refuseOutsideLock();
+          return;
+        }
         desktop.leaveWindowsDesktop();
         const front: AssistantTarget | null = yield* this.#front(false);
         target = front;
         outside = planned.find((action) => !desktop.containsPoints([action], front));
+      }
+      if (!refusal && target && !outside && (shell || onDesktop) && planned.some((action) => pointsOf(action).length)) {
+        raised = !!image?.tiles && (yield* this.#looksSame(plan, target, image.tiles));
+        if (!raised) refusal = DESKTOP_CHANGED;
+      }
+      if (refusal) {
+        logger.info("Glide sent no input to the Windows desktop.", { refocused });
+        if (++refocused > WINDOW_RECOVERIES) {
+          if (shell !== "otherDisplay") return yield* Effect.fail(windowChanged());
+          this.#queue.length = 0;
+          verify = true;
+        }
+        lookAgain(refusal);
+        checkWindow = false;
+        continue;
       }
       if (!this.#lockedApp && outside && "x" in outside && refocused < WINDOW_RECOVERIES) {
         refocused++;

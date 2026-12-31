@@ -33,6 +33,7 @@ export interface AssistantDesktopOptions {
     Partial<Pick<RemoteComputerUse, "browserState" | "browserCdp" | "pidWindows">>;
   nativeButtons?: () => boolean;
   windowsDesktop?: boolean;
+  workArea?: () => Rectangle;
   frontmostApp?: (pid: number) => boolean;
   wheelReversed?: (pid: number) => Effect.Effect<boolean>;
   installedApps?: () => Effect.Effect<readonly string[]>;
@@ -92,6 +93,7 @@ interface DesktopFocus {
   windowId: number;
   above: number | null;
   active: boolean;
+  taskbar: boolean;
 }
 
 type KeyboardFollow = "window" | "app";
@@ -537,22 +539,27 @@ export class ScreenAssistantDesktop {
   readonly windowsDesktopAt = Effect.fn("ScreenAssistant.windowsDesktopAt")(function* (
     this: ScreenAssistantDesktop,
     actions: readonly AssistantAction[],
+    target: AssistantTarget | null,
   ) {
     const windows = yield* this.#windows();
-    const desktop = windows.find((window) => this.isWindowsDesktop(window));
+    const desktop = windows.findLast((window) => this.isWindowsDesktop(window));
     const points = actions.flatMap(pointsOf);
     if (!desktop || !points.some((at) => this.#windowAt(windows, at) === desktop)) return null;
     if (!this.#onMainDisplay()) return "otherDisplay" as const;
+    if (!points.every((at) => this.#windowAt(windows, at) === desktop)) return "blocked" as const;
+    const above = this.#aboveDesktop(windows);
+    if (above === null) return desktop;
     const [input, ...others] = actions.filter((action) => pointsOf(action).length);
+    const first = actions.find((action) => action.kind !== "wait");
     if (
       others.length ||
       (input?.kind !== "click" && input?.kind !== "drag") ||
-      !points.every((at) => this.#windowAt(windows, at) === desktop)
+      (first !== input && target?.windowId !== desktop.windowId)
     )
       return "blocked" as const;
-    const above = this.#aboveDesktop(windows);
     if (input.kind === "drag" || this.#desktopFocus?.above !== above) yield* this.#focusWindowsDesktop(desktop);
-    this.#desktopFocus = { windowId: desktop.windowId, above, active: true };
+    const taskbar = !points.every((at) => this.#inWorkArea(at));
+    this.#desktopFocus = { windowId: desktop.windowId, above, active: true, taskbar };
     return desktop;
   }).bind(this);
 
@@ -560,6 +567,12 @@ export class ScreenAssistantDesktop {
     return this.#call("bring_to_front", { pid, window_id: windowId }).pipe(
       Effect.catch((error) => (error instanceof DriverRefusal ? Effect.void : Effect.fail(error))),
     );
+  }
+
+  #inWorkArea({ x, y }: Point): boolean {
+    const area = this.#options.workArea?.();
+    const { width, height } = this.#display;
+    return !area || holdsPoint(area, { x: (width * x) / 1000, y: (height * y) / 1000 });
   }
 
   #onMainDisplay(): boolean {
@@ -629,7 +642,8 @@ export class ScreenAssistantDesktop {
     return other;
   }).bind(this);
 
-  front(): Effect.Effect<AssistantTarget | null, Error> {
+  front(afterTaskbar = false): Effect.Effect<AssistantTarget | null, Error> {
+    if (afterTaskbar && this.#desktopFocus?.taskbar) this.leaveWindowsDesktop();
     return this.#reachable().pipe(
       Effect.flatMap(([window]) =>
         window?.appName === "SecurityAgent" ? Effect.fail(permissionRequest()) : Effect.succeed(window ?? null),
