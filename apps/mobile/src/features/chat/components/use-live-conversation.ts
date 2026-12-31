@@ -61,6 +61,7 @@ import {
   finishedTurnPause,
   type LiveConversationPhase,
   liveReplyTurn,
+  onlyHesitates,
   RECOGNIZER_TURN_PAUSE_MS,
   SETTLED_TURN_PAUSE_MS,
   STREAMED_TURN_PAUSE_MS,
@@ -110,6 +111,7 @@ export function speakingPulse(level: SharedValue<number>): void {
 }
 
 interface LateWords {
+  sent: string;
   until: number;
   limit: number;
   voiced: number;
@@ -375,6 +377,7 @@ function createController({
   let reading: ReplyReading | null = null;
   let held = false;
   let betweenUpdates = false;
+  let resumesReading = false;
   let heardPart: string | null = null;
   let readIds: string[] = [];
   let speakerId: string | null = null;
@@ -558,7 +561,7 @@ function createController({
     clearTimers();
     void haptics.selection();
     const until = spokeAt + turnEndSilence();
-    late = { until, limit: performance.now() + LATE_WORDS_LIMIT_MS, voiced: 0, ending: false, timer: null };
+    late = { sent: text, until, limit: performance.now() + LATE_WORDS_LIMIT_MS, voiced: 0, ending: false, timer: null };
     waitForLateWords(late);
     setPhase("sending");
     deliver(text);
@@ -649,6 +652,7 @@ function createController({
     if (dictation()?.capture && current.voiced < LATE_WORDS_VOICED_FRAMES) return;
     const letters = comparableWords(text).replace(/ /g, "").length;
     if (letters < (waitsForLateWords() ? 1 : INTERRUPTION_MIN_LETTERS)) return;
+    if (onlyHesitates(text, current.sent)) return;
     continueTurn(text);
     heardSettled = settled;
     waitForPause(text);
@@ -688,6 +692,7 @@ function createController({
     reading = null;
     heardPart = null;
     if (held) setHeld(false);
+    resumesReading = false;
     readIds = [];
     readTexts.clear();
     spokenText = "";
@@ -1083,17 +1088,48 @@ function createController({
     else listen();
   }
 
+  function keepReply(): void {
+    forgetLateWords();
+    clearInterruption();
+    clearTimers();
+    if (pending) forgetGrace(pending);
+    if (held) return;
+    if (phase !== "speaking" || heardPart === null) {
+      stopUnheardAnswer();
+      return;
+    }
+    holdReply();
+    resumesReading = held;
+  }
+
+  function continueReply(): void {
+    if (resumesReading) {
+      resumesReading = false;
+      setHeld(false);
+      setPhase("speaking");
+      setCaption(heardPart ?? "");
+      continuePlayback();
+      if (reading?.caughtUp()) waitForNextUpdate();
+    } else if (pending) setPhase("thinking");
+    else {
+      listen();
+      return;
+    }
+    followReply();
+  }
+
   function connection(online: boolean): void {
     if (!open || exiting || goodbyeTimer) return;
     if (!online && phase !== "offline") {
-      drop();
+      if (phase === "thinking" || phase === "speaking") keepReply();
+      else drop();
       dictation()?.cancel();
       setPhase("offline");
       setCaption("");
       update({ error: currentText().t("mobile.chat.liveVoice.offline") });
     } else if (online && phase === "offline") {
       update({ error: null });
-      listen();
+      continueReply();
     }
   }
 
@@ -1224,7 +1260,7 @@ function createController({
       if (!open || exiting) return;
       setMuted(!muted);
       void haptics.selection();
-      if (muted && held) stopSpeaking();
+      if (muted && held && !resumesReading) stopSpeaking();
       if (phase === "speaking") {
         if (muted) {
           if (interruption) resumeReply();
