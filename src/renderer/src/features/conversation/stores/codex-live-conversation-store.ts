@@ -86,8 +86,7 @@ export function createCodexLiveConversation(
   let talkedOverReply = false;
   let silencedUntilQuiet = false;
   let silencedTurn: unknown = null;
-  let silenceNextReply = false;
-  let silenceUntil = Number.POSITIVE_INFINITY;
+  let silenceNextReplyUntil = 0;
   let holding = false;
   let awaitingAgent = false;
   let ending: GoodbyeWait | null = null;
@@ -142,6 +141,10 @@ export function createCodexLiveConversation(
   function unmuteAfterSound(): void {
     if (reply.muted && replySounds()) silencedUntilQuiet = true;
     else setReplyMuted(false);
+  }
+
+  function silencesNextReply(): boolean {
+    return performance.now() < silenceNextReplyUntil;
   }
 
   function setStepAfterReply(next: LiveStep): void {
@@ -259,27 +262,29 @@ export function createCodexLiveConversation(
     if (typeof event !== "object" || event === null || !("type" in event)) return;
     if (event.type === "delegation.created") {
       awaitingAgent = true;
-      if ((step !== "speaking" || stepAfterReply) && !silenceNextReply) setStepAfterReply("thinking");
+      if ((step !== "speaking" || stepAfterReply) && silenceNextReplyUntil !== Number.POSITIVE_INFINITY)
+        setStepAfterReply("thinking");
       return;
     }
     if (!("turn" in event)) return;
     const turn = event.turn;
     if (typeof turn !== "object" || turn === null || !("id" in turn) || !("role" in turn)) return;
     if (event.type === "turn.created" && turn.role === "user") {
-      silenceNextReply = false;
+      silenceNextReplyUntil = 0;
       holding = false;
       talkedOverReply = true;
       if (silencedTurn === null) unmuteAfterSound();
       setStepAfterReply("listening");
     } else if (event.type === "turn.done" && turn.role === "user") {
-      if (Number.isFinite(silenceUntil)) silenceUntil = performance.now() + REPLY_CONTINUES_MS;
-      if ((step !== "speaking" || stepAfterReply) && !silenceNextReply) setStepAfterReply("thinking");
+      if (silenceNextReplyUntil > 0)
+        silenceNextReplyUntil = Math.max(silenceNextReplyUntil, performance.now() + REPLY_CONTINUES_MS);
+      else if (step !== "speaking" || stepAfterReply) setStepAfterReply("thinking");
     } else if (event.type === "turn.created" && turn.role === "assistant") {
       ending?.replyStarted();
       currentReply = turn.id;
       talkedOverReply = false;
-      const silenced = silenceNextReply && performance.now() < silenceUntil;
-      silenceNextReply = false;
+      const silenced = silencesNextReply();
+      silenceNextReplyUntil = 0;
       if (silenced) {
         silencedTurn = turn.id;
         return;
@@ -294,7 +299,7 @@ export function createCodexLiveConversation(
       }
       if (silencedTurn === turn.id) {
         silencedTurn = null;
-        if (!silenceNextReply) unmuteAfterSound();
+        if (!silencesNextReply()) unmuteAfterSound();
         return;
       }
       if (isCurrentReply && step === "speaking" && !stepAfterReply) setStepAfterReply("listening");
@@ -334,7 +339,7 @@ export function createCodexLiveConversation(
     failed = false;
     currentReply = null;
     silencedTurn = null;
-    silenceNextReply = false;
+    silenceNextReplyUntil = 0;
     holding = false;
     talkedOverReply = false;
     replyHeardAt = Number.NEGATIVE_INFINITY;
@@ -446,6 +451,7 @@ export function createCodexLiveConversation(
   });
 
   function holdReply(): void {
+    silenceNextReplyUntil = 0;
     if (step !== "speaking" && (step !== "thinking" || awaitingAgent)) return;
     holding = true;
     talkedOverReply = false;
@@ -455,8 +461,8 @@ export function createCodexLiveConversation(
   function endHold(stopReply: boolean): void {
     if (!holding) return;
     holding = false;
-    if (stopReply) interrupt();
-    if (silencedTurn === null && !silenceNextReply) setReplyMuted(false);
+    if (stopReply && !(step === "thinking" && awaitingAgent)) interrupt();
+    if (silencedTurn === null && !silencesNextReply()) setReplyMuted(false);
   }
 
   function applyMute(disableInput: boolean): void {
@@ -489,10 +495,8 @@ export function createCodexLiveConversation(
     }
     if (step !== "speaking" && step !== "thinking") return;
     if (step === "speaking" && !talkedOverReply) silencedTurn = currentReply;
-    else {
-      silenceNextReply = true;
-      silenceUntil = step === "speaking" ? performance.now() + REPLY_CONTINUES_MS : Number.POSITIVE_INFINITY;
-    }
+    else
+      silenceNextReplyUntil = step === "speaking" ? performance.now() + REPLY_CONTINUES_MS : Number.POSITIVE_INFINITY;
     setReplyMuted(true);
     setStep("listening");
   }

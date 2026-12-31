@@ -39,6 +39,7 @@ const METER_MS = 160;
 const AUDIBLE_REPLY_LEVEL = 0.1;
 const REPLY_PAUSE_MS = 400;
 const REPLY_CONTINUES_MS = 3_000;
+const SILENCED_TAIL_MS = 1_000;
 const NOT_SENT_START_RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000];
 
 interface GptLiveConversationInput {
@@ -164,13 +165,12 @@ function createController({
   let callAudio = false;
   let currentReply: string | null = null;
   let silencedTurn: string | null = null;
-  let silenceNextReply = false;
-  let silenceUntil = Number.POSITIVE_INFINITY;
+  let silenceNextReplyUntil = 0;
   let replyMuted = false;
   let replyHeardAt = Number.NEGATIVE_INFINITY;
   let phaseAfterReply: LiveConversationPhase | null = null;
   let talkedOverReply = false;
-  let silencedUntilQuiet = false;
+  let unmuteAt: number | null = null;
   let ending: GoodbyeWait | null = null;
   let startedAt = 0;
   let turns = 0;
@@ -188,22 +188,21 @@ function createController({
   const showCaption = () => update({ caption: gptLiveCaption(phase === "speaking" ? said : heard) });
 
   function setReplyAudible(audible: boolean): void {
-    silencedUntilQuiet = false;
+    unmuteAt = null;
     replyMuted = !audible;
     peer?.setReplyAudible(audible);
   }
 
-  function replySounds(): boolean {
-    return performance.now() - replyHeardAt < REPLY_PAUSE_MS;
-  }
-
   function replyAudible(): boolean {
-    return !replyMuted && replySounds();
+    return !replyMuted && performance.now() - replyHeardAt < REPLY_PAUSE_MS;
   }
 
-  function unmuteAfterSound(): void {
-    if (replyMuted && replySounds()) silencedUntilQuiet = true;
-    else setReplyAudible(true);
+  function unmuteAfterTail(): void {
+    if (replyMuted) unmuteAt = performance.now() + SILENCED_TAIL_MS;
+  }
+
+  function silencesNextReply(): boolean {
+    return performance.now() < silenceNextReplyUntil;
   }
 
   function setPhaseAfterReply(next: LiveConversationPhase): void {
@@ -213,7 +212,6 @@ function createController({
 
   function followReplySound(loudness: number): void {
     if (loudness >= AUDIBLE_REPLY_LEVEL) replyHeardAt = performance.now();
-    if (silencedUntilQuiet && !replySounds()) setReplyAudible(true);
     if (phaseAfterReply) {
       if (replyAudible()) return;
       setPhase(phaseAfterReply);
@@ -245,6 +243,7 @@ function createController({
     meterTimer = setInterval(() => {
       const current = peer;
       if (!current) return;
+      if (unmuteAt !== null && performance.now() >= unmuteAt) setReplyAudible(true);
       const speaking = phase === "speaking";
       if (!speaking && (muted || phase !== "listening")) {
         level.set(withTiming(0, { duration: METER_MS }));
@@ -394,26 +393,28 @@ function createController({
     if (!turn || !open || exiting) return;
     if (turn.step === "user-started") {
       if (ending) return;
-      silenceNextReply = false;
+      silenceNextReplyUntil = 0;
       talkedOverReply = true;
-      if (silencedTurn === null) unmuteAfterSound();
+      if (silencedTurn === null) unmuteAfterTail();
       heard = "";
       setPhaseAfterReply("listening");
       showCaption();
     } else if (turn.step === "user-done") {
       turns += 1;
-      if (Number.isFinite(silenceUntil)) silenceUntil = performance.now() + REPLY_CONTINUES_MS;
-      if ((phase !== "speaking" || phaseAfterReply) && !silenceNextReply) setPhaseAfterReply("thinking");
+      if (silenceNextReplyUntil > 0)
+        silenceNextReplyUntil = Math.max(silenceNextReplyUntil, performance.now() + REPLY_CONTINUES_MS);
+      else if (phase !== "speaking" || phaseAfterReply) setPhaseAfterReply("thinking");
     } else if (turn.step === "request-started") {
       spokenWords?.requestStarted();
-      if ((phase !== "speaking" || phaseAfterReply) && !silenceNextReply) setPhaseAfterReply("thinking");
+      if ((phase !== "speaking" || phaseAfterReply) && silenceNextReplyUntil !== Number.POSITIVE_INFINITY)
+        setPhaseAfterReply("thinking");
     } else if (turn.step === "reply-started") {
       ending?.replyStarted();
       currentReply = turn.id;
       talkedOverReply = false;
       routeCall();
-      const silenced = silenceNextReply && performance.now() < silenceUntil;
-      silenceNextReply = false;
+      const silenced = silencesNextReply();
+      silenceNextReplyUntil = 0;
       if (silenced) {
         silencedTurn = turn.id;
         return;
@@ -430,7 +431,7 @@ function createController({
       }
       if (silencedTurn === turn.id) {
         silencedTurn = null;
-        if (!silenceNextReply) unmuteAfterSound();
+        if (!silencesNextReply()) unmuteAfterTail();
         return;
       }
       if (isCurrentReply && phase === "speaking" && !phaseAfterReply && !ending) {
@@ -446,9 +447,9 @@ function createController({
     failed = false;
     currentReply = null;
     silencedTurn = null;
-    silenceNextReply = false;
+    silenceNextReplyUntil = 0;
     talkedOverReply = false;
-    silencedUntilQuiet = false;
+    unmuteAt = null;
     replyMuted = false;
     replyHeardAt = Number.NEGATIVE_INFINITY;
     heard = "";
@@ -682,10 +683,9 @@ function createController({
       }
       void haptics.impact("light");
       if (phase === "speaking" && !talkedOverReply) silencedTurn = currentReply;
-      else {
-        silenceNextReply = true;
-        silenceUntil = phase === "speaking" ? performance.now() + REPLY_CONTINUES_MS : Number.POSITIVE_INFINITY;
-      }
+      else
+        silenceNextReplyUntil =
+          phase === "speaking" ? performance.now() + REPLY_CONTINUES_MS : Number.POSITIVE_INFINITY;
       setReplyAudible(false);
       setPhase("listening");
       showCaption();
