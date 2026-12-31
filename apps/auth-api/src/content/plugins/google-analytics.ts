@@ -24,7 +24,7 @@ export const GOOGLE_ANALYTICS_PLUGIN_GUIDE: PluginGuide = {
     {
       question: "Can the agent change my Google Analytics settings?",
       answer:
-        "No. OpenBot asks Google only for read access (analytics.readonly), and the app only runs reports. It does not read or change the settings of a property. The agent can report on all properties that your Google account can open. To remove the access, disconnect Google Analytics in OpenBot.",
+        "No. OpenBot asks Google only for read access (analytics.readonly), so it cannot change the settings of a property. The agent can run reports on all properties that your Google account can open, and read the names of their dimensions and metrics, also your custom ones. To remove the access, disconnect Google Analytics in OpenBot.",
     },
     {
       question: "Does the Google Analytics plugin need an API key or Google Cloud setup?",

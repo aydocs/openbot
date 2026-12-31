@@ -668,7 +668,7 @@ export const messages = {
     "製品発表のプレゼンテーションにあるスペルの間違いを見つけて直してください。",
   "marketplace.plugin.googleAnalytics.tagline": "サイトとアプリのトラフィックレポート",
   "marketplace.plugin.googleAnalytics.description":
-    "Google Analytics を使うと、エージェントは Google Analytics 4 プロパティの標準レポートとリアルタイムレポートを作成できます。訪問者、セッション、トラフィックソース、ページ、イベントを確認できます。アクセスは読み取り専用です。このアプリはプロパティを検索せず、プロパティの設定の読み取りや変更もしません。エージェントにプロパティ ID を伝えてください。Google Analytics の [管理] > [プロパティの詳細] にある数字です。G- で始まる測定 ID ではありません。この MCP サーバーは Google が運営しています。各ユーザーはブラウザーで自分の Google アカウントにサインインし、Google の同意画面でアクセスを許可します。OpenBot は独自の Google サインインアプリを使うので、ユーザーが Google Cloud を設定する必要はありません。",
+    "Google Analytics を使うと、エージェントは Google Analytics 4 プロパティの標準レポートとリアルタイムレポートを作成できます。訪問者、セッション、トラフィックソース、ページ、イベントを確認できます。アクセスは読み取り専用です。このアプリはプロパティを検索せず、プロパティの設定を変更できません。エージェントにプロパティ ID を伝えてください。Google Analytics の [管理] > [プロパティの詳細] にある数字です。G- で始まる測定 ID ではありません。この MCP サーバーは Google が運営しています。各ユーザーはブラウザーで自分の Google アカウントにサインインし、Google の同意画面でアクセスを許可します。OpenBot は独自の Google サインインアプリを使うので、ユーザーが Google Cloud を設定する必要はありません。",
   "marketplace.plugin.googleAnalytics.app":
     "Google Analytics 4 の標準レポートとリアルタイムレポートを、ブラウザーでサインインする Google の Analytics MCP サーバーで提供します。読み取り専用です。",
   "marketplace.plugin.googleAnalytics.prompt.channels":

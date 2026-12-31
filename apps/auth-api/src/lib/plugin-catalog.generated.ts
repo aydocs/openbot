@@ -17,7 +17,7 @@ export interface PluginCatalogIndex {
 export const PLUGIN_CATALOG_INDEX: PluginCatalogIndex = {
   schemaVersion: 1,
   catalogVersion: "v1",
-  catalogSha256: "55ebcd1fe914dbc7763a3a4091946a1a78c38d39c35bc2b36fc41ea487267283",
+  catalogSha256: "3e3f655fba080037c03c5a9ba9709d30746d17510cfe8edb7dda5aceed97a6eb",
   updatedAt: "2026-11-10T00:00:00.000Z",
   plugins: [
     { slug: "aave", version: "1.0.0", featured: true },
@@ -874,7 +874,7 @@ export const PLUGIN_CATALOG_DETAILS: Record<string, PluginCatalogDetail> = {
     name: "Google Analytics",
     tagline: "Website and app traffic reports",
     description:
-      "Google Analytics lets agents run standard and realtime reports for a Google Analytics 4 property: visitors, sessions, traffic sources, pages and events. Access is read-only. The app does not find your properties, and it does not read or change their settings. Give the agent the property ID: a number that you find in Google Analytics under Admin > Property details. It is not the measurement ID that starts with G-. Google runs this MCP server. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud.",
+      "Google Analytics lets agents run standard and realtime reports for a Google Analytics 4 property: visitors, sessions, traffic sources, pages and events. Access is read-only. The app does not find your properties, and it cannot change their settings. Give the agent the property ID: a number that you find in Google Analytics under Admin > Property details. It is not the measurement ID that starts with G-. Google runs this MCP server. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud.",
     category: "data-analytics",
     creatorName: "Google",
     iconUrl: "https://ssl.gstatic.com/images/branding/product/2x/google_analytics_48dp.png",

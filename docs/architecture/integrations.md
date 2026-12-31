@@ -601,8 +601,9 @@ Google Analytics (`google-analytics`, read-only reports) came after the other Go
 without its address in `GOOGLE_MCP_SCOPES` cannot sign in to it, so `PLUGIN_HOST_CAPABILITIES`
 (`packages/contracts/src/plugin-catalog.ts`) ties the slug to the host capability
 `google-analytics-mcp-v1`: `/v1/plugins/catalog` leaves the entry out, newer clients have it in their
-generated list, and a client shows it only for this computer or a host with the capability. Do the same
-for the next Google server.
+generated list, and a client shows it only for this computer or a host with the capability. The public
+site shows it after the version in `LAST_VERSION_WITHOUT_PLUGIN` (`apps/auth-api/src/lib/plugins.ts`).
+Do the same for the next Google server.
 
 Google verified the OpenBot app only for the scopes in `GOOGLE_MCP_SCOPES`, and it blocks a sign-in
 page of that app that asks for another scope. So when a Google server refuses a tool call with

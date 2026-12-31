@@ -609,7 +609,7 @@ export const messages = {
   "marketplace.plugin.googleSlides.prompt.typos": "제품 출시 프레젠테이션에서 맞춤법 오류를 찾아서 고쳐 줘.",
   "marketplace.plugin.googleAnalytics.tagline": "웹사이트와 앱 트래픽 보고서",
   "marketplace.plugin.googleAnalytics.description":
-    "Google Analytics를 사용하면 에이전트가 Google Analytics 4 속성의 표준 보고서와 실시간 보고서를 만들 수 있어요. 방문자, 세션, 트래픽 소스, 페이지, 이벤트를 볼 수 있어요. 액세스는 읽기 전용이에요. 이 앱은 속성을 찾지 않고, 속성 설정을 읽거나 변경하지 않아요. 에이전트에게 속성 ID를 알려 주세요. Google Analytics의 관리 > 속성 세부정보에 있는 숫자예요. G-로 시작하는 측정 ID가 아니에요. 이 MCP 서버는 Google이 운영해요. 사용자는 각자 브라우저에서 자신의 Google 계정으로 로그인하고 Google 동의 화면에서 액세스를 허용해요. OpenBot에는 자체 Google 로그인 앱이 있어서 사용자가 Google Cloud를 설정할 필요가 없어요.",
+    "Google Analytics를 사용하면 에이전트가 Google Analytics 4 속성의 표준 보고서와 실시간 보고서를 만들 수 있어요. 방문자, 세션, 트래픽 소스, 페이지, 이벤트를 볼 수 있어요. 액세스는 읽기 전용이에요. 이 앱은 속성을 찾지 않고, 속성 설정을 변경할 수 없어요. 에이전트에게 속성 ID를 알려 주세요. Google Analytics의 관리 > 속성 세부정보에 있는 숫자예요. G-로 시작하는 측정 ID가 아니에요. 이 MCP 서버는 Google이 운영해요. 사용자는 각자 브라우저에서 자신의 Google 계정으로 로그인하고 Google 동의 화면에서 액세스를 허용해요. OpenBot에는 자체 Google 로그인 앱이 있어서 사용자가 Google Cloud를 설정할 필요가 없어요.",
   "marketplace.plugin.googleAnalytics.app":
     "Google Analytics 4의 표준 보고서와 실시간 보고서를 브라우저 로그인 방식의 Google Analytics MCP 서버로 제공해요. 읽기 전용이에요.",
   "marketplace.plugin.googleAnalytics.prompt.channels":

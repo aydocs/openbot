@@ -576,7 +576,7 @@ export const messages = {
   "marketplace.plugin.googleSlides.prompt.typos": "找出并改正我的产品发布演示文稿中的拼写错误。",
   "marketplace.plugin.googleAnalytics.tagline": "网站和应用流量报告",
   "marketplace.plugin.googleAnalytics.description":
-    "Google Analytics 让助手为 Google Analytics 4 媒体资源生成标准报告和实时报告，包括访问者、会话、流量来源、网页和事件。访问权限为只读。此应用不会查找你的媒体资源，也不会读取或更改其设置。请把媒体资源 ID 告诉助手：这是一个数字，可在 Google Analytics 的“管理 > 媒体资源详情”中找到。它不是以 G- 开头的衡量 ID。此 MCP 服务器由 Google 运行。每位用户通过浏览器登录自己的 Google 账号，并在 Google 的授权页面上批准访问。OpenBot 自带 Google 登录应用，因此用户无需设置 Google Cloud。",
+    "Google Analytics 让助手为 Google Analytics 4 媒体资源生成标准报告和实时报告，包括访问者、会话、流量来源、网页和事件。访问权限为只读。此应用不会查找你的媒体资源，也无法更改其设置。请把媒体资源 ID 告诉助手：这是一个数字，可在 Google Analytics 的“管理 > 媒体资源详情”中找到。它不是以 G- 开头的衡量 ID。此 MCP 服务器由 Google 运行。每位用户通过浏览器登录自己的 Google 账号，并在 Google 的授权页面上批准访问。OpenBot 自带 Google 登录应用，因此用户无需设置 Google Cloud。",
   "marketplace.plugin.googleAnalytics.app":
     "通过 Google 的 Analytics MCP 服务器和浏览器登录，提供 Google Analytics 4 的标准报告和实时报告，只读。",
   "marketplace.plugin.googleAnalytics.prompt.channels":

@@ -2,7 +2,7 @@
   "slug": "google-analytics",
   "name": "Google Analytics",
   "tagline": "Website and app traffic reports",
-  "description": "Google Analytics lets agents run standard and realtime reports for a Google Analytics 4 property: visitors, sessions, traffic sources, pages and events. Access is read-only. The app does not find your properties, and it does not read or change their settings. Give the agent the property ID: a number that you find in Google Analytics under Admin > Property details. It is not the measurement ID that starts with G-. Google runs this MCP server. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud.",
+  "description": "Google Analytics lets agents run standard and realtime reports for a Google Analytics 4 property: visitors, sessions, traffic sources, pages and events. Access is read-only. The app does not find your properties, and it cannot change their settings. Give the agent the property ID: a number that you find in Google Analytics under Admin > Property details. It is not the measurement ID that starts with G-. Google runs this MCP server. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud.",
   "category": "data-analytics",
   "creatorName": "Google",
   "iconUrl": "https://ssl.gstatic.com/images/branding/product/2x/google_analytics_48dp.png",

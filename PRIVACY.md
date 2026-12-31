@@ -2302,7 +2302,7 @@ Network traffic can also occur when:
   Drive, the computer also sends the month, the number of calls of the server in that month and a
   receipt that the account service signed with the credits that the server paid this month. Signal
   uses them only to answer that request and does not keep them. The tokens stay on the computer, and the emails, files,
-  events and Google Analytics reports that an agent reads or changes go between the computer and Google directly, not through
+  events and Google Analytics reports and field names that an agent reads or changes go between the computer and Google directly, not through
   Signal. When an agent asks to send a Gmail draft, the computer reads the draft from the Gmail API
   (`gmail.googleapis.com`) with the token of that Gmail sign-in and shows its sender, recipients,
   subject and body in the conversation. Only when the server owner or an admin presses Send does the

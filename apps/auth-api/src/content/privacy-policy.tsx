@@ -653,7 +653,7 @@ export function PrivacyPolicy() {
         </li>
         <li>
           Google Analytics – reports of the properties that the user can open, such as visitors, sessions, pages, and
-          events, with read-only access.
+          events, and the names of the dimensions and metrics of those properties, with read-only access.
         </li>
         <li>
           Google account information – the email address and name associated with the connected Google account, used to

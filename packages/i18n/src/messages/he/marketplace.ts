@@ -619,7 +619,7 @@ export const messages = {
   "marketplace.plugin.googleSlides.prompt.typos": "מצא ותקן את שגיאות הכתיב במצגת השקת המוצר שלי.",
   "marketplace.plugin.googleAnalytics.tagline": "דוחות תנועה של אתרים ואפליקציות",
   "marketplace.plugin.googleAnalytics.description":
-    "Google Analytics מאפשר לסוכנים להפיק דוחות רגילים ודוחות בזמן אמת עבור נכס של Google Analytics 4: מבקרים, סשנים, מקורות תנועה, דפים ואירועים. הגישה היא לקריאה בלבד. האפליקציה לא מחפשת את הנכסים שלך, ולא קוראת או משנה את ההגדרות שלהם. יש לתת לסוכן את מזהה הנכס (Property ID): מספר שמופיע ב-Google Analytics תחת Admin > Property details. זה לא מזהה המדידה שמתחיל ב-G-. Google מפעילה את שרת ה-MCP הזה. כל משתמש מתחבר לחשבון Google שלו דרך הדפדפן ומאשר גישה בדף ההסכמה של Google. ל-OpenBot יש אפליקציית התחברות משלו ל-Google, כך שהמשתמש לא צריך להגדיר את Google Cloud.",
+    "Google Analytics מאפשר לסוכנים להפיק דוחות רגילים ודוחות בזמן אמת עבור נכס של Google Analytics 4: מבקרים, סשנים, מקורות תנועה, דפים ואירועים. הגישה היא לקריאה בלבד. האפליקציה לא מחפשת את הנכסים שלך, ולא יכולה לשנות את ההגדרות שלהם. יש לתת לסוכן את מזהה הנכס (Property ID): מספר שמופיע ב-Google Analytics תחת Admin > Property details. זה לא מזהה המדידה שמתחיל ב-G-. Google מפעילה את שרת ה-MCP הזה. כל משתמש מתחבר לחשבון Google שלו דרך הדפדפן ומאשר גישה בדף ההסכמה של Google. ל-OpenBot יש אפליקציית התחברות משלו ל-Google, כך שהמשתמש לא צריך להגדיר את Google Cloud.",
   "marketplace.plugin.googleAnalytics.app":
     "דוחות רגילים ודוחות בזמן אמת של Google Analytics 4, לקריאה בלבד, דרך שרת ה-MCP של Analytics מבית Google עם התחברות בדפדפן.",
   "marketplace.plugin.googleAnalytics.prompt.channels":
