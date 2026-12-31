@@ -1028,6 +1028,10 @@ export const messages = {
   "settings.voice.apiKey.removeFailed": "API キーを削除できませんでした。もう一度お試しください。",
   "settings.voice.speech.section": "音声での返信",
   "settings.voice.speech.model.description": "このコンピューター上で返信を読み上げます。31 言語に対応しています。",
+  "settings.voice.speech.model.pokkaMini.description":
+    "このコンピューター上で15言語の高速ストリーミング読み上げを行います。利用可能な場合はGPUアクセラレーションを使用します。",
+  "settings.voice.speech.model.pokka.description":
+    "このコンピューター上で25言語の自然なストリーミング読み上げを行います。利用可能な場合はGPUアクセラレーションを使用します。",
   "settings.voice.speech.readReplies.title": "返信を読み上げる",
   "settings.voice.speech.readReplies.description":
     "メッセージを音声入力すると、返信が読み上げられます。止めるには、もう一度音声入力してください。",

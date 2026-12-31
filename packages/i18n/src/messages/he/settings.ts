@@ -1044,6 +1044,9 @@ export const messages = {
   "settings.voice.speech.serverVoice": "שרת הקול שלך יוצר את התשובות המוקראות.",
   "settings.voice.speech.section": "תשובות מוקראות",
   "settings.voice.speech.model.description": "מקריא תשובות בקול במחשב הזה, ב-31 שפות.",
+  "settings.voice.speech.model.pokkaMini.description":
+    "דיבור זורם מהיר במחשב זה ב-15 שפות. משתמש בהאצת GPU כשהיא זמינה.",
+  "settings.voice.speech.model.pokka.description": "דיבור זורם טבעי במחשב זה ב-25 שפות. משתמש בהאצת GPU כשהיא זמינה.",
   "settings.voice.speech.readReplies.title": "הקראת תשובות בקול",
   "settings.voice.speech.readReplies.description": "כשמכתיבים הודעה, התשובה מוקראת בקול. הכתבה נוספת עוצרת אותה.",
   "settings.voice.speech.codexLive.title": "קול חי של GPT",

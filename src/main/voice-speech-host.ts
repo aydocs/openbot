@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { PokkaNativeFailure, speakWithPokka } from "./pokka-native";
 import type { VoiceSpeechFailure, VoiceSpeechRequest, VoiceSpeechResponse } from "./voice-speech-protocol";
 
 const DENOISING_STEPS = 8;
@@ -178,6 +179,26 @@ function modelSpeed(language: string) {
 }
 
 async function speak(request: VoiceSpeechRequest): Promise<{ pcm: Uint8Array; sampleRate: number }> {
+  if (request.engine === "pokka") {
+    if (!request.pokkaLibraryPath) throw new HostFailure("runtime-unavailable");
+    try {
+      const audio = speakWithPokka({
+        libraryPath: request.pokkaLibraryPath,
+        modelDirectory: request.modelDirectory,
+        text: request.text,
+        language: request.language,
+        voice: request.pokkaVoice ?? "",
+        loadOnly: request.loadOnly,
+      });
+      if (request.loadOnly) return { pcm: new Uint8Array(0), sampleRate: 0 };
+      return {
+        pcm: toPcm(audio.samples, audio.sampleRate, request),
+        sampleRate: audio.sampleRate,
+      };
+    } catch (error) {
+      throw new HostFailure(error instanceof PokkaNativeFailure ? error.category : "inference-failed");
+    }
+  }
   const { addon, tts } = await ttsFor(request);
   if (request.loadOnly) return { pcm: new Uint8Array(0), sampleRate: 0 };
   const fast = request.startOfVoiceReply || request.selectionSpeed === 2;
@@ -207,8 +228,11 @@ function isRequest(value: unknown): value is VoiceSpeechRequest {
     value !== null &&
     "id" in value &&
     typeof value.id === "number" &&
+    (!("engine" in value) || value.engine === "supertonic" || value.engine === "pokka") &&
     "addonPath" in value &&
     typeof value.addonPath === "string" &&
+    (!("pokkaLibraryPath" in value) || typeof value.pokkaLibraryPath === "string") &&
+    (!("pokkaVoice" in value) || typeof value.pokkaVoice === "string") &&
     "modelDirectory" in value &&
     typeof value.modelDirectory === "string" &&
     "text" in value &&

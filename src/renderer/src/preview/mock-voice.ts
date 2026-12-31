@@ -5,7 +5,10 @@ import {
   DEFAULT_VOICE_SETTINGS,
   type DictationKeyProvider,
   ELEVENLABS_VOICE_MODEL_ID,
+  isLocalSpeechModelId,
   isLocalVoiceModelId,
+  LOCAL_SPEECH_MODEL_IDS,
+  type LocalSpeechModelId,
   type OpenBotDesktopApi,
   SPEECH_MODEL_ID,
   type SpeechKeyProvider,
@@ -85,9 +88,16 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
   const transcriptListeners = new Set<Listener<VoiceStreamTranscript>>();
   const transfers = new Map<VoiceModelId, { settle: (status: VoiceModelStatus) => void }>();
   let speechSettings: SpeechSettings = clone(options.speechSettings ?? DEFAULT_SPEECH_SETTINGS);
-  let supertonicStatus: SpeechModelStatus = options.speechModelReady
-    ? { modelId: SPEECH_MODEL_ID, phase: "ready", progress: 100, message: null }
-    : { modelId: SPEECH_MODEL_ID, phase: "missing", progress: null, message: null };
+  const localSpeechStatuses = new Map<LocalSpeechModelId, SpeechModelStatus>(
+    LOCAL_SPEECH_MODEL_IDS.map((modelId) => [
+      modelId,
+      options.speechModelReady && modelId === SPEECH_MODEL_ID
+        ? { modelId, phase: "ready", progress: 100, message: null }
+        : { modelId, phase: "missing", progress: null, message: null },
+    ]),
+  );
+  const localSpeechStatus = (modelId: LocalSpeechModelId): SpeechModelStatus =>
+    localSpeechStatuses.get(modelId) ?? { modelId, phase: "missing", progress: null, message: null };
   const speechListeners = new Set<Listener<SpeechModelStatus>>();
   let speechTransfer: { settle: (status: SpeechModelStatus) => void } | null = null;
   let server: VoiceServerSettings | null = null;
@@ -101,7 +111,7 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
   const speechStatus = (): SpeechModelStatus => {
     const { modelId } = speechSettings;
     const cloud = cloudSpeechModel(modelId);
-    if (!cloud) return clone(supertonicStatus);
+    if (!cloud) return clone(localSpeechStatus(isLocalSpeechModelId(modelId) ? modelId : SPEECH_MODEL_ID));
     return keySaved(cloud.provider)
       ? { modelId, phase: "ready", progress: 100, message: null }
       : { modelId, phase: "missing", progress: null, message: null };
@@ -111,12 +121,13 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
     return speechStatus();
   };
   const setSpeechStatus = (next: SpeechModelStatus) => {
-    supertonicStatus = next;
-    if (speechSettings.modelId === SPEECH_MODEL_ID) emit(speechListeners, clone(next));
+    if (isLocalSpeechModelId(next.modelId)) localSpeechStatuses.set(next.modelId, next);
+    if (speechSettings.modelId === next.modelId) emit(speechListeners, clone(next));
   };
   const downloadSpeech = () =>
     new Promise<SpeechModelStatus>((resolve) => {
-      if (speechSettings.modelId !== SPEECH_MODEL_ID || supertonicStatus.phase === "ready")
+      const { modelId } = speechSettings;
+      if (!isLocalSpeechModelId(modelId) || localSpeechStatus(modelId).phase === "ready")
         return resolve(speechStatus());
       const transfer = { settle: resolve };
       speechTransfer = transfer;
@@ -124,10 +135,10 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
         if (speechTransfer !== transfer) return;
         if (progress >= 100) {
           speechTransfer = null;
-          setSpeechStatus({ modelId: SPEECH_MODEL_ID, phase: "ready", progress: 100, message: null });
+          setSpeechStatus({ modelId, phase: "ready", progress: 100, message: null });
           return resolve(speechStatus());
         }
-        setSpeechStatus({ modelId: SPEECH_MODEL_ID, phase: "downloading", progress, message: null });
+        setSpeechStatus({ modelId, phase: "downloading", progress, message: null });
         schedule(() => advance(progress + 10), 200);
       };
       advance(0);
@@ -241,8 +252,10 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
       if (changed && speechTransfer) {
         const transfer = speechTransfer;
         speechTransfer = null;
-        supertonicStatus = { modelId: SPEECH_MODEL_ID, phase: "missing", progress: null, message: null };
-        transfer.settle(clone(supertonicStatus));
+        const previousId = isLocalSpeechModelId(speechSettings.modelId) ? speechSettings.modelId : SPEECH_MODEL_ID;
+        const cancelled: SpeechModelStatus = { modelId: previousId, phase: "missing", progress: null, message: null };
+        localSpeechStatuses.set(previousId, cancelled);
+        transfer.settle(clone(cancelled));
       }
       speechSettings = clone(next);
       if (changed) announceSpeech();
@@ -259,14 +272,16 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
       const transfer = speechTransfer;
       if (!transfer) return speechStatus();
       speechTransfer = null;
-      setSpeechStatus({ modelId: SPEECH_MODEL_ID, phase: "missing", progress: null, message: null });
+      const modelId = isLocalSpeechModelId(speechSettings.modelId) ? speechSettings.modelId : SPEECH_MODEL_ID;
+      setSpeechStatus({ modelId, phase: "missing", progress: null, message: null });
       transfer.settle(speechStatus());
       return speechStatus();
     },
     removeSpeechModel: async () => {
-      speechTransfer?.settle({ modelId: SPEECH_MODEL_ID, phase: "missing", progress: null, message: null });
+      const modelId = isLocalSpeechModelId(speechSettings.modelId) ? speechSettings.modelId : SPEECH_MODEL_ID;
+      speechTransfer?.settle({ modelId, phase: "missing", progress: null, message: null });
       speechTransfer = null;
-      setSpeechStatus({ modelId: SPEECH_MODEL_ID, phase: "missing", progress: null, message: null });
+      setSpeechStatus({ modelId, phase: "missing", progress: null, message: null });
       return speechStatus();
     },
     speak: async ({ text }) => ({

@@ -998,6 +998,10 @@ export const messages = {
   "settings.voice.speech.serverVoice": "เซิร์ฟเวอร์เสียงของคุณสร้างคำตอบด้วยเสียง",
   "settings.voice.speech.section": "คำตอบด้วยเสียง",
   "settings.voice.speech.model.description": "อ่านคำตอบออกเสียงบนคอมพิวเตอร์นี้ ใน 31 ภาษา",
+  "settings.voice.speech.model.pokkaMini.description":
+    "เสียงสตรีมมิงที่รวดเร็วบนคอมพิวเตอร์เครื่องนี้ใน 15 ภาษา ใช้การเร่งความเร็ว GPU เมื่อพร้อมใช้งาน",
+  "settings.voice.speech.model.pokka.description":
+    "เสียงสตรีมมิงที่เป็นธรรมชาติบนคอมพิวเตอร์เครื่องนี้ใน 25 ภาษา ใช้การเร่งความเร็ว GPU เมื่อพร้อมใช้งาน",
   "settings.voice.speech.readReplies.title": "อ่านคำตอบออกเสียง",
   "settings.voice.speech.readReplies.description": "เมื่อคุณพิมพ์ข้อความด้วยเสียง คำตอบจะถูกอ่านออกเสียง พูดอีกครั้งเพื่อหยุด",
   "settings.voice.speech.codexLive.title": "เสียงสดของ GPT",

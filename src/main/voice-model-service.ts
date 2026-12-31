@@ -3,13 +3,15 @@ import { EventEmitter } from "node:events";
 import { createReadStream, existsSync } from "node:fs";
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { LocalSpeechModelId, LocalVoiceModelId, VoiceModelStatus } from "@openbot/contracts/ipc";
 import {
   LOMASUB_OPEN_MODEL_FILES,
   PARAKEET_MODEL_FILES,
   PARAKEET_ULTRA_MODEL_FILES,
   PARAKEET_UNIFIED_MODEL_FILES,
+  POKKA_MINI_MODEL_FILES,
+  POKKA_MODEL_FILES,
   QWEN3_ASR_MODEL_FILES,
   SENSE_VOICE_MODEL_FILES,
   SUPERTONIC_MODEL_FILES,
@@ -24,6 +26,8 @@ import { causeHelpers } from "../backend/effect-boundary";
 const logger = createOpenBotLogger("voice-model-service");
 
 export const VOICE_RUNTIME_ADDON = "sherpa-onnx.node";
+export const POKKA_RUNTIME_LIBRARY =
+  process.platform === "darwin" ? "libpokka.dylib" : process.platform === "win32" ? "pokka.dll" : "libpokka.so";
 export const VOICE_SPEECH_DETECTOR = "silero_vad_v5.onnx";
 
 export const VOICE_SESSION_CONFIGS = {
@@ -137,6 +141,8 @@ const VOICE_MODEL_FILES: Record<DownloadedModelId, readonly VoiceModelFile[]> = 
   "zipformer-thai": ZIPFORMER_THAI_MODEL_FILES,
   "lomasub-open": LOMASUB_OPEN_MODEL_FILES,
   "supertonic-3": SUPERTONIC_MODEL_FILES,
+  "pokka-mini-1.1": POKKA_MINI_MODEL_FILES,
+  "pokka-1.1": POKKA_MODEL_FILES,
 };
 
 export function hasVoiceModelFiles(modelId: DownloadedModelId, directory: string): boolean {
@@ -428,6 +434,7 @@ export class VoiceModelService<Id extends DownloadedModelId> extends EventEmitte
     let committed = false;
     let stall: StallDeadline | undefined;
     return Effect.gen({ self: this }, function* () {
+      yield* voiceIO(() => mkdir(dirname(path), { recursive: true, mode: 0o700 }));
       yield* voiceIO(() => rm(partialPath, { force: true }));
       const deadline = startStallDeadline();
       stall = deadline;

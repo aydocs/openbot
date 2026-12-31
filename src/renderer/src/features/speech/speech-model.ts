@@ -1,4 +1,9 @@
-import { cloudSpeechModel, SPEECH_MODEL_ID, type SpeechModelStatus } from "@openbot/contracts/ipc";
+import {
+  cloudSpeechModel,
+  isLocalSpeechModelId,
+  isPokkaSpeechModelId,
+  type SpeechModelStatus,
+} from "@openbot/contracts/ipc";
 import { createSignal } from "solid-js";
 import { speechPort } from "./speech-port";
 import { voiceServer } from "./voice-server";
@@ -32,7 +37,7 @@ export function localSpeechReady(): boolean {
   const model = speechModelStatus();
   const server = voiceServer();
   return (
-    server !== undefined && !server?.routes.speech && model?.modelId === SPEECH_MODEL_ID && model.phase === "ready"
+    server !== undefined && !server?.routes.speech && isLocalSpeechModelId(model?.modelId) && model.phase === "ready"
   );
 }
 
@@ -48,5 +53,5 @@ export function speechModelMessage(): string | null {
 
 export function speechModelFindsLanguage(): boolean {
   const modelId = speechModelStatus()?.modelId;
-  return modelId !== undefined && cloudSpeechModel(modelId) !== undefined;
+  return modelId !== undefined && (cloudSpeechModel(modelId) !== undefined || isPokkaSpeechModelId(modelId));
 }

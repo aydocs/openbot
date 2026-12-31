@@ -1078,6 +1078,10 @@ export const messages = {
   "settings.voice.apiKey.removeFailed": "No se pudo quitar la clave de API. Inténtalo de nuevo.",
   "settings.voice.speech.section": "Respuestas habladas",
   "settings.voice.speech.model.description": "Lee las respuestas en voz alta en este ordenador, en 31 idiomas.",
+  "settings.voice.speech.model.pokkaMini.description":
+    "Voz en streaming rápida en este equipo en 15 idiomas. Usa aceleración de GPU cuando está disponible.",
+  "settings.voice.speech.model.pokka.description":
+    "Voz en streaming natural en este equipo en 25 idiomas. Usa aceleración de GPU cuando está disponible.",
   "settings.voice.speech.readReplies.title": "Leer las respuestas en voz alta",
   "settings.voice.speech.readReplies.description":
     "Cuando dictas un mensaje, la respuesta se lee en voz alta. Dicta otra vez para detenerla.",

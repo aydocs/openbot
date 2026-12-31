@@ -978,6 +978,8 @@ export const messages = {
   "settings.voice.apiKey.removeFailed": "無法移除 API 金鑰。請重試。",
   "settings.voice.speech.section": "語音播報",
   "settings.voice.speech.model.description": "在本機朗讀回覆，支援 31 種語言。",
+  "settings.voice.speech.model.pokkaMini.description": "在此電腦上以 15 種語言快速流式朗讀。可用時啟用 GPU 加速。",
+  "settings.voice.speech.model.pokka.description": "在此電腦上以 25 種語言自然流式朗讀。可用時啟用 GPU 加速。",
   "settings.voice.speech.readReplies.title": "自動朗讀回覆",
   "settings.voice.speech.readReplies.description": "你用聽寫傳送訊息後，回覆會被朗讀出來。再次聽寫即可停止。",
   "settings.voice.speech.codexLive.title": "GPT 即時語音",

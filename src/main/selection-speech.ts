@@ -3,6 +3,8 @@ import {
   cloudSpeechModel,
   type GlobalShortcutStatus,
   IPC_ENDPOINTS,
+  isLocalSpeechModelId,
+  isPokkaSpeechModelId,
   isSpeechLanguage,
   type SelectionPopupAction,
   type SelectionSpeechConfiguration,
@@ -227,8 +229,9 @@ export class SelectionSpeech {
       }
       if (request.language === null) return yield* Effect.fail("unsupported" as const);
       if (request.localModelReady) return;
+      const localModelId = isLocalSpeechModelId(modelId) ? modelId : SPEECH_MODEL_ID;
       const status = yield* this.#options.speech
-        .prepareLocalModel(() => this.#options.notify("downloading"))
+        .prepareLocalModel(() => this.#options.notify("downloading"), localModelId)
         .pipe(Effect.catch(() => Effect.succeed("model" as const)));
       request.localModelReady = status === "ready";
       if (request.controls.modelId !== modelId) continue;
@@ -329,9 +332,10 @@ export class SelectionSpeech {
         .speakCloud({ model, text: redactSecretsKeepingUnscanned(text), language, elevenLabsVoice, xaiVoice })
         .pipe(Effect.mapError((error) => cloudFailure(error.cause, model.provider)));
     }
-    if (language === null) return yield* Effect.fail("unsupported" as const);
+    const localModelId = isLocalSpeechModelId(controls.modelId) ? controls.modelId : SPEECH_MODEL_ID;
+    if (language === null && !isPokkaSpeechModelId(localModelId)) return yield* Effect.fail("unsupported" as const);
     return yield* speech
-      .speakLocal({ text, language, voice: controls.voice, selectionSpeed: controls.speed })
+      .speakLocal({ text, language, voice: controls.voice, selectionSpeed: controls.speed, modelId: localModelId })
       .pipe(Effect.mapError(() => "failed" as const));
   }).bind(this);
 

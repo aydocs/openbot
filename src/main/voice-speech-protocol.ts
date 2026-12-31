@@ -2,7 +2,10 @@ import type { VoiceHostProcess } from "./voice-host-process";
 
 export interface VoiceSpeechRequest {
   id: number;
+  engine?: "supertonic" | "pokka";
   addonPath: string;
+  pokkaLibraryPath?: string;
+  pokkaVoice?: string;
   modelDirectory: string;
   text: string;
   language: string;

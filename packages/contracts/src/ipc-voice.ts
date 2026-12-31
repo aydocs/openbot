@@ -688,7 +688,20 @@ export function modelLanguage(model: VoiceModelInfo, language: VoiceLanguage): V
 }
 
 export const SPEECH_MODEL_ID = "supertonic-3";
-export type LocalSpeechModelId = typeof SPEECH_MODEL_ID;
+export const POKKA_MINI_SPEECH_MODEL_ID = "pokka-mini-1.1";
+export const POKKA_SPEECH_MODEL_ID = "pokka-1.1";
+export const LOCAL_SPEECH_MODEL_IDS = [SPEECH_MODEL_ID, POKKA_MINI_SPEECH_MODEL_ID, POKKA_SPEECH_MODEL_ID] as const;
+export type LocalSpeechModelId = (typeof LOCAL_SPEECH_MODEL_IDS)[number];
+
+export function isLocalSpeechModelId(value: unknown): value is LocalSpeechModelId {
+  return isOneOf(LOCAL_SPEECH_MODEL_IDS, value);
+}
+
+export function isPokkaSpeechModelId(
+  value: unknown,
+): value is typeof POKKA_MINI_SPEECH_MODEL_ID | typeof POKKA_SPEECH_MODEL_ID {
+  return value === POKKA_MINI_SPEECH_MODEL_ID || value === POKKA_SPEECH_MODEL_ID;
+}
 
 export const SPEECH_KEY_PROVIDERS = ["elevenlabs", "xai"] as const;
 export type SpeechKeyProvider = (typeof SPEECH_KEY_PROVIDERS)[number];
@@ -714,7 +727,7 @@ export const CLOUD_SPEECH_MODEL_IDS = [
 ] as const;
 export type CloudSpeechModelId = (typeof CLOUD_SPEECH_MODEL_IDS)[number];
 
-export const SPEECH_MODEL_IDS = [SPEECH_MODEL_ID, ...CLOUD_SPEECH_MODEL_IDS] as const;
+export const SPEECH_MODEL_IDS = [...LOCAL_SPEECH_MODEL_IDS, ...CLOUD_SPEECH_MODEL_IDS] as const;
 export type SpeechModelId = (typeof SPEECH_MODEL_IDS)[number];
 
 export interface CloudSpeechModelInfo {
@@ -750,11 +763,59 @@ export type ElevenLabsSpeechVoice = (typeof ELEVENLABS_SPEECH_VOICES)[number];
 export const XAI_SPEECH_VOICES = ["eve", "ara", "leo", "rex", "sal"] as const;
 export type XaiSpeechVoice = (typeof XAI_SPEECH_VOICES)[number];
 
+export interface LocalSpeechModelInfo {
+  id: LocalSpeechModelId;
+  name: string;
+  bytes: number;
+}
+
 export const SPEECH_MODEL = {
   id: SPEECH_MODEL_ID,
   name: "Supertonic 3",
   bytes: 145_296_838,
 } as const;
+
+export const LOCAL_SPEECH_MODELS: readonly LocalSpeechModelInfo[] = [
+  SPEECH_MODEL,
+  { id: POKKA_MINI_SPEECH_MODEL_ID, name: "Pokka Mini 1.1", bytes: 161_951_152 },
+  { id: POKKA_SPEECH_MODEL_ID, name: "Pokka 1.1", bytes: 497_138_975 },
+];
+
+export function localSpeechModel(id: SpeechModelId): LocalSpeechModelInfo | undefined {
+  return LOCAL_SPEECH_MODELS.find((model) => model.id === id);
+}
+
+export const POKKA_MINI_LANGUAGES = [
+  "ar",
+  "cs",
+  "de",
+  "en",
+  "es",
+  "fa",
+  "fr",
+  "hi",
+  "it",
+  "ja",
+  "ko",
+  "pt",
+  "ru",
+  "uk",
+  "zh",
+] as const;
+
+export const POKKA_LANGUAGES = [
+  ...POKKA_MINI_LANGUAGES,
+  "bn",
+  "id",
+  "nl",
+  "pl",
+  "sv",
+  "th",
+  "tr",
+  "ur",
+  "vi",
+  "yue",
+] as const;
 
 export const SPEECH_VOICES = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"] as const;
 export type SpeechVoice = (typeof SPEECH_VOICES)[number];

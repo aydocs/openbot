@@ -7,13 +7,13 @@ import {
   ELEVENLABS_VOICE_MODEL_ID,
   GEMINI_LIVE_PROVIDER_NAME,
   isElevenLabsSpeechVoice,
+  isLocalSpeechModelId,
   isSpeechVoice,
   isVoiceModelId,
   isVoiceTurnPause,
   isXaiSpeechVoice,
   LOCAL_SERVER_ID,
-  SPEECH_MODEL,
-  SPEECH_MODEL_ID,
+  localSpeechModel,
   type SpeechKeyProvider,
   type SpeechModelId,
   VOICE_KEY_PROVIDER_NAMES,
@@ -253,10 +253,11 @@ export function SettingsVoiceTab(props: SettingsVoiceTabProps) {
         : [];
     });
     const status = speech().status;
-    if (status?.modelId === SPEECH_MODEL_ID)
+    const localSpeech = status ? localSpeechModel(status.modelId) : undefined;
+    if (status && localSpeech)
       local.push({
-        id: SPEECH_MODEL_ID,
-        name: SPEECH_MODEL.name,
+        id: localSpeech.id,
+        name: localSpeech.name,
         progress: status.progress ?? 0,
         ready: status.phase === "ready",
       });
@@ -267,11 +268,11 @@ export function SettingsVoiceTab(props: SettingsVoiceTabProps) {
       (model): string => model.id,
     );
     const status = speech().status;
-    if (status?.modelId === SPEECH_MODEL_ID && status.phase === "downloading") ids.push(SPEECH_MODEL_ID);
+    if (status && isLocalSpeechModelId(status.modelId) && status.phase === "downloading") ids.push(status.modelId);
     return ids;
   });
   const cancelDownload = (id: string) => {
-    if (id === SPEECH_MODEL_ID) props.store.cancelSpeech();
+    if (isLocalSpeechModelId(id)) props.store.cancelSpeech();
     else if (isVoiceModelId(id)) props.store.cancel(id);
   };
 

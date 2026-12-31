@@ -1123,6 +1123,10 @@ export const messages = {
   "settings.voice.speech.serverVoice": "يُنشئ خادم الصوت لديك الردود المنطوقة.",
   "settings.voice.speech.section": "الردود المنطوقة",
   "settings.voice.speech.model.description": "يقرأ الردود بصوت عالٍ على هذا الحاسوب، في 31 لغة.",
+  "settings.voice.speech.model.pokkaMini.description":
+    "نطق متدفق سريع على هذا الكمبيوتر بـ 15 لغة. يستخدم تسريع GPU عند توفره.",
+  "settings.voice.speech.model.pokka.description":
+    "نطق متدفق طبيعي على هذا الكمبيوتر بـ 25 لغة. يستخدم تسريع GPU عند توفره.",
   "settings.voice.speech.readReplies.title": "قراءة الردود بصوت عالٍ",
   "settings.voice.speech.readReplies.description": "عندما تُملي رسالة، يُقرأ الرد بصوت عالٍ. أَمْلِ مرة أخرى لإيقافه.",
   "settings.voice.speech.codexLive.title": "صوت GPT المباشر",

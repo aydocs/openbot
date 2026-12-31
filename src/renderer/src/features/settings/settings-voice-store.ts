@@ -5,10 +5,10 @@ import {
   type DictationKeyProvider,
   ELEVENLABS_VOICE_MODEL_ID,
   type ElevenLabsSpeechVoice,
+  isLocalSpeechModelId,
   isSpeechLanguage,
   LOCAL_SERVER_ID,
   PREFERRED_VOICE_LANGUAGES_LIMIT,
-  SPEECH_MODEL_ID,
   type SpeechKeyProvider,
   type SpeechModelId,
   type SpeechModelStatus,
@@ -469,7 +469,7 @@ export function createSettingsVoiceStore(active: () => boolean, hasLocalServer: 
       .then((server) => {
         setServer(server);
         if (!spoke && server?.routes.speech && state.speech.settings?.readReplies === false) setReadReplies(true);
-        if (spoke && !server?.routes.speech && state.speech.settings?.readReplies && supertonicMissing())
+        if (spoke && !server?.routes.speech && state.speech.settings?.readReplies && localSpeechMissing())
           downloadSpeech();
         return true;
       })
@@ -530,9 +530,9 @@ export function createSettingsVoiceStore(active: () => boolean, hasLocalServer: 
     void saveSpeech({ turnPauseMs });
   }
 
-  function supertonicMissing(): boolean {
+  function localSpeechMissing(): boolean {
     const phase = state.speech.status?.phase;
-    return state.speech.settings?.modelId === SPEECH_MODEL_ID && (phase === "missing" || phase === "error");
+    return isLocalSpeechModelId(state.speech.settings?.modelId) && (phase === "missing" || phase === "error");
   }
 
   function setSpeechModel(modelId: SpeechModelId): void {
@@ -542,7 +542,7 @@ export function createSettingsVoiceStore(active: () => boolean, hasLocalServer: 
         .voice.getSpeechModelStatus()
         .then((status) => {
           setSpeechStatus(status);
-          if (state.speech.settings?.readReplies && !state.server?.routes.speech && supertonicMissing())
+          if (state.speech.settings?.readReplies && !state.server?.routes.speech && localSpeechMissing())
             downloadSpeech();
         })
         .catch((error: unknown) => fail(error, "settings.voice.loadFailed"));
@@ -565,7 +565,7 @@ export function createSettingsVoiceStore(active: () => boolean, hasLocalServer: 
         ...(saved ? {} : { failure_code: "update_failed" }),
       });
       if (state.server?.routes.speech) return;
-      if (saved && readReplies && supertonicMissing()) downloadSpeech();
+      if (saved && readReplies && localSpeechMissing()) downloadSpeech();
     });
   }
 
