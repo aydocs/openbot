@@ -49,7 +49,7 @@ const WATCH_EDITS_SCRIPT = `(() => {
     if (!event.isTrusted) return;
     const button = event.composedPath().find((node) =>
       node instanceof Element && node.matches("button, a, [role=button], [role=menuitem], input[type=button], input[type=submit], input[type=image]"));
-    if (!button || button.isContentEditable || button.closest("[role=toolbar], [aria-pressed]")) return;
+    if (!button || button.isContentEditable || button.closest("[role=toolbar], [role=tab], [aria-pressed]")) return;
     edits.pressedAt = Date.now();
   }, true);
 })()`;
@@ -79,7 +79,7 @@ const SENT_TEXT_FUNCTION = `(body, startedAt) => {
   const escaped = (text) => JSON.stringify(text).slice(1, -1);
   for (const [element, editedAt] of edits.edited) {
     if (editedAt > edits.pressedAt) continue;
-    const text = ((element.isContentEditable ? element.textContent : element.value) ?? "").trim();
+    const text = String((element.isContentEditable ? element.textContent : element.value) ?? "").trim();
     if (text.length < ${MIN_SENT_TEXT_LENGTH}) continue;
     const forms = [text, escaped(text), escaped(escaped(text))];
     if (sent.some((source) => forms.some((form) => source.includes(form)))) edits.edited.delete(element);

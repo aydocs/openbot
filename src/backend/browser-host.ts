@@ -6173,7 +6173,10 @@ export class BrowserHost {
     const hintRequests = new BrowserHintRequests();
     target.webRequest.onBeforeSendHeaders((details, callback) => {
       const sender = [...this.#tabs.values()].find((tab) => tab.contents.id === details.webContentsId);
-      this.#pageRequests.started(details, Boolean(sender?.activeToolTurns?.size && this.#agentRunsTab(sender)));
+      const agentSends = Boolean(
+        sender?.activeToolTurns?.size && this.#agentRunsTab(sender) && ownSiteRequest(sender, details.url),
+      );
+      this.#pageRequests.started(details, agentSends);
       const contents = details.webContents;
       const pageUrl =
         details.resourceType === "mainFrame"

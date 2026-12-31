@@ -67,6 +67,7 @@ export class BrowserPageRequests {
     if (requests.open.size > FINISHED_PRUNE_SIZE) pruneOpen(requests.open, now);
     requests.open.set(details.id, { url: details.url, startedAt: now, background: details.resourceType === "xhr" });
     requests.changedAt = now;
+    requests.bodies.delete(details.id);
     if (!SENDING_METHODS.has(details.method)) return;
     requests.sending.add(details.id);
     requests.sentAt = now;
