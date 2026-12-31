@@ -1376,6 +1376,7 @@ export class ScreenAssistant {
         }
       }
     }
+    if (inputs.some(({ actions }) => desktop.keysNeedWindow(target, actions))) return null;
     return inputs.some(({ actions, button }) =>
       button
         ? consequentialButton(button.name)

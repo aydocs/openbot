@@ -48,6 +48,7 @@ let besideFront = false;
 let tiled: "beside" | "front" | null = null;
 const tile = { x: -1600, y: 0, width: 92, height: 1024 };
 let shellWindows: DynamicRecord[] | null = null;
+let taskbarHides = false;
 let popoverInFront = false;
 let consentInFront = false;
 let inputRefused = false;
@@ -212,7 +213,7 @@ const desktop = new ScreenAssistantDesktop({
   get windowsDesktop() {
     return shellWindows !== null;
   },
-  workArea: () => ({ x: 0, y: 0, width: 1600, height: 976 }),
+  workArea: () => ({ x: 0, y: 0, width: 1600, height: taskbarHides ? 1024 : 976 }),
   nativeButtons: () => true,
   frontmostApp: (pid) => activePid === pid,
   wheelReversed: () => Effect.succeed(false),
@@ -1355,6 +1356,47 @@ async function checkWindowsDesktop() {
       sent,
     );
   }
+  for (const hides of [false, true]) {
+    for (const opened of [false, true]) {
+      taskbarHides = hides;
+      shellWindows = [notes, wallpaper];
+      events.once("action", () => {
+        if (opened) shellWindows = [notes, wallpaper, search];
+      });
+      start = received.length;
+      await turn("Open the taskbar item.", { ...press, mode: "done" });
+      for (const text of ["Press space.", "Select all.", "Undo."]) {
+        const asked = requests.length;
+        await turn(text, reply("Where?"));
+        assert.equal(requests.length, asked + 1);
+      }
+      await turn("Write milk.", { ...actions("Write", type), mode: "continue" }, reply("Where?"));
+      assert.deepEqual(
+        inputs(start)
+          .filter(([name]) => name !== "bring_to_front")
+          .map(([name, window]) => [name, window]),
+        [["click", "desktop"]],
+      );
+    }
+  }
+  shellWindows = [notes, wallpaper];
+  start = received.length;
+  await turn(
+    "Rename the folder.",
+    { ...actions("Select it", icon), mode: "continue" },
+    actions("Rename", { kind: "key", name: "f2" }),
+  );
+  assert.deepEqual(
+    inputs(start)
+      .filter(([name]) => name !== "bring_to_front")
+      .map(([name, window]) => [name, window]),
+    [
+      ["click", "desktop"],
+      ["press_key", 500],
+    ],
+  );
+  taskbarHides = false;
+  checked("A short key command and a taskbar that hides keep the same rule. Keys still go to a selected desktop icon.");
   events.off("action", visible);
   checked("After a click on Start or Search, no text goes to the app behind it. A new app window gets the text.");
 

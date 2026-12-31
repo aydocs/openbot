@@ -145,10 +145,11 @@ const isSensitiveApp = (name: string) => sensitiveApp.test(name) || settingsApp.
 const refusesName = (name: string) => isSensitiveApp(name) || /openbot/iu.test(name);
 const offLimits = ({ pid, appName }: AssistantTarget) => pid === process.pid || isSensitiveApp(appName);
 const systemDialogApp = "UserNotificationCenter";
+const HIDDEN_TASKBAR_HEIGHT = 64;
 const startOrSearch = /^(?:searchhost|searchapp|searchui|startmenuexperiencehost)$/u;
 const isStartOrSearch = ({ appName }: Pick<AssistantTarget, "appName">) => startOrSearch.test(programName(appName));
 const sendsKeys = (action: AssistantAction) =>
-  action.kind === "type" || (action.kind === "key" && action.name !== "escape");
+  action.kind === "type" || action.kind === "tab" || (action.kind === "key" && action.name !== "escape");
 const pressesPointer = ({ kind }: AssistantAction) => kind === "click" || kind === "drag";
 const WINDOW_RETURN_MS = 3_000;
 const WINDOW_RETURN_POLL_MS = 100;
@@ -359,7 +360,7 @@ export class ScreenAssistantDesktop {
   #keptWidth: (PreparedClick & { expires: number }) | null = null;
   #passedPopover: number | null = null;
   #desktopFocus: DesktopFocus | null = null;
-  #afterTaskbar: { above: number | null } | null = null;
+  #shellClick: { above: number | null; taskbar: boolean } | null = null;
   #coveredAreas: Rectangle[] = [];
   #systemPrompts: Rectangle[] = [];
   #pageOnOtherDisplay = false;
@@ -391,7 +392,7 @@ export class ScreenAssistantDesktop {
     this.#keptWidth = null;
     this.#passedPopover = null;
     this.#desktopFocus = null;
-    this.#afterTaskbar = null;
+    this.#shellClick = null;
     this.#appOnOtherDisplay = null;
   }
 
@@ -455,16 +456,15 @@ export class ScreenAssistantDesktop {
   }
 
   #opensOnTop(window: DriverWindow): number {
-    return this.#afterTaskbar && isStartOrSearch(window) ? 1 : 0;
+    return this.#shellClick && isStartOrSearch(window) ? 1 : 0;
   }
 
   keysNeedWindow(target: AssistantTarget | null, actions: readonly AssistantAction[]): boolean {
-    if (!this.#afterTaskbar || !target || !actions.some(sendsKeys)) return false;
+    if (!this.#shellClick || !target || !actions.some(sendsKeys)) return false;
     if (isStartOrSearch(target)) return this.containsPoints(actions, target);
+    if (!this.#shellClick.taskbar) return false;
     const first = actions.find((action) => pressesPointer(action) || sendsKeys(action));
-    return (
-      !!first && sendsKeys(first) && (this.isWindowsDesktop(target) || target.windowId === this.#afterTaskbar.above)
-    );
+    return !!first && sendsKeys(first) && (this.isWindowsDesktop(target) || target.windowId === this.#shellClick.above);
   }
 
   leaveWindowsDesktop(): void {
@@ -567,7 +567,7 @@ export class ScreenAssistantDesktop {
     if (!desktop || !points.some((at) => this.#windowAt(windows, at) === desktop)) return null;
     if (!this.#onMainDisplay()) return "otherDisplay" as const;
     if (!points.every((at) => this.#windowAt(windows, at) === desktop)) return "blocked" as const;
-    const taskbar = !points.every((at) => this.#inWorkArea(at));
+    const taskbar = points.some((at) => this.#mayBeTaskbar(at));
     if (taskbar && actions.some(sendsKeys)) return "blocked" as const;
     const above = this.#aboveDesktop(windows);
     if (above === null) return desktop;
@@ -591,10 +591,13 @@ export class ScreenAssistantDesktop {
     );
   }
 
-  #inWorkArea({ x, y }: Point): boolean {
+  #mayBeTaskbar({ x, y }: Point): boolean {
     const area = this.#options.workArea?.();
+    if (!area) return false;
     const { width, height } = this.#display;
-    return !area || holdsPoint(area, { x: (width * x) / 1000, y: (height * y) / 1000 });
+    const spot = { x: (width * x) / 1000, y: (height * y) / 1000 };
+    const mayHide = area.width > width - WINDOW_EDGE && area.height > height - WINDOW_EDGE;
+    return !holdsPoint(area, spot) || (mayHide && spot.y >= height - HIDDEN_TASKBAR_HEIGHT);
   }
 
   #onMainDisplay(): boolean {
@@ -611,9 +614,10 @@ export class ScreenAssistantDesktop {
     const windows = yield* this.#windowsOnAllDisplays();
     if (!pointsOf(action).every((at) => this.#windowAt(windows, at)?.windowId === desktop.windowId))
       return yield* Effect.fail(this.#unreachable(action));
-    this.#afterTaskbar = this.#inWorkArea(action)
-      ? null
-      : { above: this.#aboveDesktop(windows.filter((window) => !isStartOrSearch(window))) };
+    this.#shellClick = {
+      above: this.#aboveDesktop(windows.filter((window) => !isStartOrSearch(window))),
+      taskbar: this.#mayBeTaskbar(action),
+    };
     const modifier = action.modifier ? { modifier: [action.modifier] } : {};
     const from = this.#screenPoint(action);
     if (action.kind === "click")
@@ -1164,7 +1168,7 @@ export class ScreenAssistantDesktop {
           const pressed =
             pressesPointer(action) && target && !isStartOrSearch(target) && !this.isWindowsDesktop(target);
           if (pressed || action.kind === "launch" || action.kind === "focus" || action.kind === "open")
-            this.#afterTaskbar = null;
+            this.#shellClick = null;
         }),
       ),
     );
@@ -1197,6 +1201,7 @@ export class ScreenAssistantDesktop {
     } = {},
   ) {
     if (!this.available()) return yield* Effect.fail(unavailable());
+    if (this.keysNeedWindow(expected, [action])) return yield* Effect.fail(changed());
     const scrollSize = shortcut && action.kind === "scroll" ? this.#scrollSize : null;
     this.#scrollSize = null;
     if (action.kind === "wait") return yield* Effect.sleep(action.ms);
