@@ -305,6 +305,7 @@ export default function BrowserLiveView(props: BrowserLiveViewProps) {
   };
 
   const typeText = (text: string) => {
+    if (text) props.onPersonPress?.();
     for (const character of text) {
       const typed = character === "\n" ? { key: "Enter", code: "Enter" } : { key: character, code: "" };
       send({ type: "key", action: "down", ...typed });
@@ -322,13 +323,14 @@ export default function BrowserLiveView(props: BrowserLiveViewProps) {
 
   const typeInput = (event: InputEvent & { currentTarget: HTMLTextAreaElement }) => {
     if (event.isComposing || composition !== "none") return;
-    if (event.inputType === "insertText" && event.data) typeText(event.data);
+    if (event.inputType === "insertLineBreak") typeText("\n");
+    else if (event.inputType === "insertText" && event.data) typeText(event.data);
     event.currentTarget.value = "";
   };
 
   const press = (event: MouseEvent) => {
     event.preventDefault();
-    dropComposition();
+    if (composition === "active") field()?.blur();
     const bounds = canvas()?.getBoundingClientRect();
     if (bounds && bounds.width > 0 && bounds.height > 0) {
       setPressedAt({
