@@ -34,6 +34,7 @@ import { mobileAnalytics } from "@/features/analytics/mobile-analytics";
 import { useCarPlayConnected } from "@/features/car-play/car-play-native";
 import { supportLog } from "@/features/support/model/support-log";
 import {
+  fallbackLanguage,
   prepareReplyVoice,
   type ReplyReading,
   type ReplyVoiceFailure,
@@ -378,6 +379,7 @@ function createController({
   let held = false;
   let betweenUpdates = false;
   let resumesReading = false;
+  let unreadText = "";
   let heardPart: string | null = null;
   let readIds: string[] = [];
   let speakerId: string | null = null;
@@ -454,6 +456,11 @@ function createController({
   function replyText(): string {
     if (spokenText) return spokenText;
     return readIds.map((id) => readTexts.get(id) ?? "").join("\n\n");
+  }
+
+  function textFromHeardPart(): string {
+    const text = speechTextFromMarkdown(replyText());
+    return text.slice(Math.max(0, text.indexOf(heardPart ?? "")));
   }
 
   function resumeReply(): void {
@@ -652,7 +659,7 @@ function createController({
     if (dictation()?.capture && current.voiced < LATE_WORDS_VOICED_FRAMES) return;
     const letters = comparableWords(text).replace(/ /g, "").length;
     if (letters < (waitsForLateWords() ? 1 : INTERRUPTION_MIN_LETTERS)) return;
-    if (onlyHesitates(text, current.sent)) return;
+    if (onlyHesitates(text, current.sent, fallbackLanguage())) return;
     continueTurn(text);
     heardSettled = settled;
     waitForPause(text);
@@ -693,6 +700,7 @@ function createController({
     heardPart = null;
     if (held) setHeld(false);
     resumesReading = false;
+    unreadText = "";
     readIds = [];
     readTexts.clear();
     spokenText = "";
@@ -830,7 +838,7 @@ function createController({
           if (!interruption) setCaption(part);
         },
         onPartDone: () => {
-          if (own === generation && held) stopSpeaking();
+          if (own === generation && held && !resumesReading) stopSpeaking();
         },
         onCaughtUp: () => {
           if (own !== generation || held) return;
@@ -845,7 +853,9 @@ function createController({
         onError: (failure: ReplyVoiceFailure, reason: string | null) => {
           if (own !== generation || !open) return;
           if (held) {
+            const unread = resumesReading && !pending ? textFromHeardPart() : "";
             stopSpeaking();
+            unreadText = unread;
             return;
           }
           listen();
@@ -1095,7 +1105,9 @@ function createController({
     if (pending) forgetGrace(pending);
     if (held) return;
     if (phase !== "speaking" || heardPart === null) {
+      const unread = pending ? "" : replyText();
       stopUnheardAnswer();
+      unreadText = unread;
       return;
     }
     holdReply();
@@ -1103,19 +1115,27 @@ function createController({
   }
 
   function continueReply(): void {
-    if (resumesReading) {
-      resumesReading = false;
+    if (unreadText) {
+      spokenText = unreadText;
+      unreadText = "";
+      setPhase("thinking");
+      openReading().update(spokenText, true);
+      return;
+    }
+    if (!pending && !resumesReading) {
+      listen();
+      return;
+    }
+    const checksMessages = pending !== null && !pending.channel && readIds.length > 0;
+    if (resumesReading && !checksMessages) {
       setHeld(false);
       setPhase("speaking");
       setCaption(heardPart ?? "");
       continuePlayback();
-      if (reading?.caughtUp()) waitForNextUpdate();
-    } else if (pending) setPhase("thinking");
-    else {
-      listen();
-      return;
-    }
+    } else setPhase("thinking");
+    resumesReading = false;
     followReply();
+    if (reading?.caughtUp()) waitForNextUpdate();
   }
 
   function connection(online: boolean): void {

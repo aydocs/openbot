@@ -106,7 +106,7 @@ export function prepareReplyVoice(): void {
   if (directory) void speechNative?.load(directory, SUPERTONIC_THREADS).catch(() => undefined);
 }
 
-function fallbackLanguage(): SpeechLanguage {
+export function fallbackLanguage(): SpeechLanguage {
   const chosen = useDictationLanguage.getState().value;
   const candidates = chosen === AUTOMATIC_DICTATION_LANGUAGE ? phoneLanguages() : [chosen];
   for (const locale of candidates) {
