@@ -3712,9 +3712,9 @@ export function createRemoteTeamPeer(
   }
 
   function noteAuthTimeoutFailure(state: PeerState, failure: RemotePeerError): void {
-    if (failure.reference !== "timeout/connect/auth") return;
-    if (state.relay?.open) recentAuthTimeoutHosts.delete(state.hostId);
-    else recentAuthTimeoutHosts.set(state.hostId, Date.now());
+    if (state.relay?.open) {
+      if (active && !state.authenticated) recentAuthTimeoutHosts.delete(state.hostId);
+    } else if (failure.reference === "timeout/connect/auth") recentAuthTimeoutHosts.set(state.hostId, Date.now());
   }
 
   function failPeer(state: PeerState, error: unknown, code?: RemoteTeamConnectionUpdate["code"]): void {

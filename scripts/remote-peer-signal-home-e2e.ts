@@ -350,6 +350,10 @@ async function authStallRelayFallback() {
     readonly hostNonce = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
     constructor(readonly label: string) {}
     send(data: string | ArrayBuffer) {
+      if (closesRelayOnDirectFrame) {
+        for (const relay of hostRelays) relay.close();
+        hostRelays.clear();
+      }
       if (!directAnswers || typeof data !== "string") return;
       const { hostNonce } = this;
       const reply = (frame: Parameters<typeof encodeTeamProtocolV2Frame>[0]) =>
@@ -389,6 +393,9 @@ async function authStallRelayFallback() {
   let resendReadyAfterAnswerMs: number | null = null;
   let grantMode: "grant" | "unavailable" | "silent" = "grant";
   let directAnswers = false;
+  let closesRelayOnDirectFrame = false;
+  let relayReadyDelayMs = 0;
+  let refusesRelaySignIn = false;
   let relayRequestsForConnection = 0;
   const grantedConnections = new Set<string>();
 
@@ -465,6 +472,7 @@ async function authStallRelayFallback() {
     peer?: ServerWebSocket<RelaySocketData>;
   }
 
+  let signalSocket: ServerWebSocket<RelaySocketData> | null = null;
   const waitingRelays = new Map<string, ServerWebSocket<RelaySocketData>>();
   const hostRelays = new Set<TeamRelay>();
 
@@ -484,6 +492,12 @@ async function authStallRelayFallback() {
         if (channel !== "rpc" || typeof data !== "string" || !binding) return;
         const authFrame = decodeTeamProtocolV2AuthFrame(data);
         if (authFrame.type === "auth-init") {
+          if (refusesRelaySignIn) {
+            signalSocket?.send(
+              JSON.stringify({ type: "disconnect", version: SIGNAL_PROTOCOL_VERSION, connectionId: relayConnectionId }),
+            );
+            return;
+          }
           const transcript = teamProtocolV2AuthenticationTranscript({
             hostId: HOST_ID,
             sessionId,
@@ -543,8 +557,9 @@ async function authStallRelayFallback() {
               waitingRelays.delete(message);
               socket.data.peer = other;
               other.data.peer = socket;
-              other.send(SIGNAL_TEAM_RELAY_READY);
-              socket.send(SIGNAL_TEAM_RELAY_READY);
+              setTimeout(() => {
+                for (const end of [other, socket]) if (end.readyState === 1) end.send(SIGNAL_TEAM_RELAY_READY);
+              }, relayReadyDelayMs);
             } else {
               waitingRelays.set(message, socket);
             }
@@ -556,6 +571,7 @@ async function authStallRelayFallback() {
         }
         const frame = JSON.parse(String(message));
         if (frame.type === "hello") {
+          signalSocket = socket;
           connectionId = `stall-${Date.now()}-${grantSeq++}`;
           socket.send(
             JSON.stringify({
@@ -716,6 +732,36 @@ async function authStallRelayFallback() {
       { withoutRelay, afterSilentRelay },
     );
     directAnswers = false;
+    peer.networkChanged();
+
+    closesRelayOnDirectFrame = true;
+    openDelayMs = 2_100;
+    relayReadyDelayMs = 400;
+    const olderHost = await connectAgain("older-host");
+    const olderHostAgain = await connectAgain("older-host-again");
+    closesRelayOnDirectFrame = false;
+    relayReadyDelayMs = 0;
+    check(
+      "a host that closes its TeamRelay at the first direct frame signs in through TeamRelay on the next try",
+      olderHost.ok === false &&
+        olderHost.ms < 8_500 &&
+        olderHostAgain.ok === true &&
+        olderHostAgain.relay &&
+        olderHostAgain.ms < 2_000,
+      { olderHost, olderHostAgain },
+    );
+    refusesRelaySignIn = true;
+    const refused = await connectAgain("relay-refuses-sign-in");
+    refusesRelaySignIn = false;
+    openDelayMs = 0;
+    directAnswers = true;
+    const afterRefusal = await connectAgain("after-relay-refuses-sign-in");
+    directAnswers = false;
+    check(
+      "a TeamRelay sign-in that the host refuses makes the next try start with the direct link",
+      refused.ok === false && refused.relay && afterRefusal.ok === true && !afterRefusal.relay,
+      { refused, afterRefusal },
+    );
     peer.networkChanged();
 
     diagnostics.length = 0;

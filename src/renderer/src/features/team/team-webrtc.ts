@@ -293,7 +293,8 @@ async function handleCommand(command: BridgeCommand): Promise<void> {
       else disconnectPeerConnection(state);
     } else if (command.type === "confirm-sign-in") {
       const state = peers.get(command.peerId);
-      if (state?.rtcSignIn) closeRelay(state);
+      if (state?.rtcSignIn && state.rtcSetupFailed) dropConnection(state);
+      else if (state?.rtcSignIn) closeRelay(state);
       if (state?.transport === "rtc") stalledSignIns.delete(state.id);
     } else if (command.type === "send") {
       const state = requirePeer(command.peerId);
