@@ -129,18 +129,39 @@ async function prepareRuntime(runtime: RuntimePackage): Promise<void> {
   }
 }
 
-async function prepareTinyAsrRuntime(targetKey: TinyAsrTarget): Promise<void> {
-  const lock = await loadTinyAsrRuntimeLock();
+interface PinnedRustRuntimeSpec<Target extends string> {
+  label: string;
+  lockFile: string;
+  markerPath: string;
+  tempPrefix: string;
+  targetKey: Target;
+  lock: {
+    commit: string;
+    recipeVersion: number;
+    libraries: Record<Target, string>;
+    artifactRelease?: { repository: string; tag: string };
+    releaseArtifacts: Partial<Record<Target, { asset: string; sha256: string }>>;
+  };
+  build: (destination: string) => Promise<string>;
+}
+
+async function preparePinnedRustRuntime<Target extends string>(spec: PinnedRustRuntimeSpec<Target>): Promise<void> {
+  const { lock, targetKey } = spec;
   const libraryName = lock.libraries[targetKey];
   const destination = join(runtimeRoot, libraryName);
   const linksStaticRuntime = targetKey === "win32-x64";
   const marker = `${lock.commit}@${lock.recipeVersion}${linksStaticRuntime ? "+crt-static" : ""}`;
-  if (existsSync(tinyAsrMarker) && (await readFile(tinyAsrMarker, "utf8")).trim() === marker && existsSync(destination))
+  if (
+    existsSync(spec.markerPath) &&
+    (await readFile(spec.markerPath, "utf8")).trim() === marker &&
+    existsSync(destination)
+  ) {
     return;
+  }
   const release = lock.artifactRelease;
   const artifact = lock.releaseArtifacts[targetKey];
   if (release && artifact) {
-    const workRoot = await mkdtemp(join(buildRoot, "tinyasr-download-"));
+    const workRoot = await mkdtemp(join(buildRoot, spec.tempPrefix));
     try {
       const url = `https://github.com/${release.repository}/releases/download/${release.tag}/${artifact.asset}`;
       logger.info(`Downloading ${artifact.asset}…`);
@@ -154,7 +175,7 @@ async function prepareTinyAsrRuntime(targetKey: TinyAsrTarget): Promise<void> {
       await Promise.all([writeFile(archivePath, archive), mkdir(extractRoot)]);
       execFileSync("tar", ["-xzf", archivePath, "-C", extractRoot], { stdio: "inherit" });
       copyFileSync(join(extractRoot, libraryName), destination);
-      await writeFile(tinyAsrMarker, `${marker}\n`);
+      await writeFile(spec.markerPath, `${marker}\n`);
       return;
     } finally {
       await rm(workRoot, { recursive: true, force: true });
@@ -162,63 +183,42 @@ async function prepareTinyAsrRuntime(targetKey: TinyAsrTarget): Promise<void> {
   }
   if (!hasCommand("cargo", ["--version"])) {
     throw new Error(
-      `Cannot prepare ${libraryName}: no pinned release artifact in tinyasr-runtime.lock.json and cargo is not installed.`,
+      `Cannot prepare ${libraryName}: no pinned release artifact in ${spec.lockFile} and cargo is not installed.`,
     );
   }
-  logger.info(`Building ${libraryName} from pinned TinyASR commit ${lock.commit.slice(0, 10)}…`);
+  logger.info(`Building ${libraryName} from pinned ${spec.label} commit ${lock.commit.slice(0, 10)}…`);
   if (linksStaticRuntime) {
-    process.env[WINDOWS_RUST_FLAGS_VARIABLE] = [process.env[WINDOWS_RUST_FLAGS_VARIABLE], STATIC_C_RUNTIME_FLAG]
-      .filter(Boolean)
-      .join(" ");
+    const existing = process.env[WINDOWS_RUST_FLAGS_VARIABLE] ?? "";
+    if (!existing.includes(STATIC_C_RUNTIME_FLAG)) {
+      process.env[WINDOWS_RUST_FLAGS_VARIABLE] = [existing, STATIC_C_RUNTIME_FLAG].filter(Boolean).join(" ");
+    }
   }
-  await buildTinyAsrSharedLibrary(destination);
-  await writeFile(tinyAsrMarker, `${marker}\n`);
+  await spec.build(destination);
+  await writeFile(spec.markerPath, `${marker}\n`);
+}
+
+async function prepareTinyAsrRuntime(targetKey: TinyAsrTarget): Promise<void> {
+  await preparePinnedRustRuntime({
+    label: "TinyASR",
+    lockFile: "tinyasr-runtime.lock.json",
+    markerPath: tinyAsrMarker,
+    tempPrefix: "tinyasr-download-",
+    targetKey,
+    lock: await loadTinyAsrRuntimeLock(),
+    build: buildTinyAsrSharedLibrary,
+  });
 }
 
 async function preparePokkaRuntime(targetKey: PokkaTarget): Promise<void> {
-  const lock = await loadPokkaRuntimeLock();
-  const libraryName = lock.libraries[targetKey];
-  const destination = join(runtimeRoot, libraryName);
-  const linksStaticRuntime = targetKey === "win32-x64";
-  const marker = `${lock.commit}@${lock.recipeVersion}${linksStaticRuntime ? "+crt-static" : ""}`;
-  if (existsSync(pokkaMarker) && (await readFile(pokkaMarker, "utf8")).trim() === marker && existsSync(destination))
-    return;
-  const release = lock.artifactRelease;
-  const artifact = lock.releaseArtifacts[targetKey];
-  if (release && artifact) {
-    const workRoot = await mkdtemp(join(buildRoot, "pokka-download-"));
-    try {
-      const url = `https://github.com/${release.repository}/releases/download/${release.tag}/${artifact.asset}`;
-      logger.info(`Downloading ${artifact.asset}…`);
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Unable to download ${artifact.asset} (${response.status}).`);
-      const archive = Buffer.from(await response.arrayBuffer());
-      const digest = createHash("sha256").update(archive).digest("hex");
-      if (digest !== artifact.sha256) throw new Error(`The downloaded ${artifact.asset} failed its SHA-256 check.`);
-      const archivePath = join(workRoot, artifact.asset);
-      const extractRoot = join(workRoot, "extract");
-      await Promise.all([writeFile(archivePath, archive), mkdir(extractRoot)]);
-      execFileSync("tar", ["-xzf", archivePath, "-C", extractRoot], { stdio: "inherit" });
-      copyFileSync(join(extractRoot, libraryName), destination);
-      await writeFile(pokkaMarker, `${marker}\n`);
-      return;
-    } finally {
-      await rm(workRoot, { recursive: true, force: true });
-    }
-  }
-  if (!hasCommand("cargo", ["--version"])) {
-    throw new Error(
-      `Cannot prepare ${libraryName}: no pinned release artifact in pokka-runtime.lock.json and cargo is not installed.`,
-    );
-  }
-  logger.info(`Building ${libraryName} from pinned Pokka commit ${lock.commit.slice(0, 10)}…`);
-  if (linksStaticRuntime) {
-    process.env[WINDOWS_RUST_FLAGS_VARIABLE] = [process.env[WINDOWS_RUST_FLAGS_VARIABLE], STATIC_C_RUNTIME_FLAG]
-      .filter(Boolean)
-      .join(" ");
-  }
-  await buildPokkaSharedLibrary(destination);
-  await writeFile(pokkaMarker, `${marker}\n`);
+  await preparePinnedRustRuntime({
+    label: "Pokka",
+    lockFile: "pokka-runtime.lock.json",
+    markerPath: pokkaMarker,
+    tempPrefix: "pokka-download-",
+    targetKey,
+    lock: await loadPokkaRuntimeLock(),
+    build: buildPokkaSharedLibrary,
+  });
 }
 
 function hasCommand(command: string, arguments_: string[]): boolean {

@@ -8,6 +8,7 @@ import {
   isPokkaSpeechModelId,
   LOCAL_SPEECH_MODEL_IDS,
   type LocalSpeechModelId,
+  POKKA_LANGUAGES,
   POKKA_MINI_LANGUAGES,
   POKKA_MINI_SPEECH_MODEL_ID,
   POKKA_SPEECH_MODEL_ID,
@@ -62,10 +63,12 @@ const XAI_VOICES_BY_GENDER = {
 } as const satisfies Record<VoiceGender, readonly XaiSpeechVoice[]>;
 
 const POKKA_MINI_LANGUAGE_SET: ReadonlySet<string> = new Set(POKKA_MINI_LANGUAGES);
+const POKKA_LANGUAGE_SET: ReadonlySet<string> = new Set(POKKA_LANGUAGES);
 
 function pokkaLanguageFor(modelId: LocalSpeechModelId, language: SpeechLanguage | null): string {
   if (!language) return "auto";
   if (modelId === POKKA_MINI_SPEECH_MODEL_ID && !POKKA_MINI_LANGUAGE_SET.has(language)) return "auto";
+  if (modelId === POKKA_SPEECH_MODEL_ID && !POKKA_LANGUAGE_SET.has(language)) return "auto";
   return language;
 }
 
@@ -116,10 +119,10 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   readonly #requests = Semaphore.makeUnsafe(1);
   #host: VoiceSpeechHostProcess | null = null;
   #pending: PendingRequest | null = null;
-  #localModelRequests = 0;
+  readonly #localModelRequests = new Map<LocalSpeechModelId, number>();
   #nextRequestId = 1;
   #idleTimer: NodeJS.Timeout | null = null;
-  #keepLoaded = false;
+  #keepLoadedModel: LocalSpeechModelId | null = null;
   readonly #modelReady = new Set<LocalSpeechModelId>();
   #recentReadings: number[] = [];
 
@@ -162,7 +165,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
       const becameReady = status.phase === "ready" && !this.#modelReady.has(modelId);
       if (status.phase === "ready") this.#modelReady.add(modelId);
       else this.#modelReady.delete(modelId);
-      if (becameReady && this.#preferences.get().modelId === modelId) this.#loadIfKept();
+      if (becameReady && this.#keepLoadedModel === modelId) this.#loadIfKept();
     });
     return service;
   }
@@ -180,10 +183,10 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     this.#recentReadings = [...this.#recentReadings, Date.now()].slice(-FREQUENT_USE_READINGS);
   }
 
-  setKeepLoaded(keepLoaded: boolean): void {
-    if (this.#keepLoaded === keepLoaded) return;
-    this.#keepLoaded = keepLoaded;
-    if (keepLoaded) this.#loadIfKept();
+  setKeepLoaded(modelId: LocalSpeechModelId | null): void {
+    if (this.#keepLoadedModel === modelId) return;
+    this.#keepLoadedModel = modelId;
+    if (modelId) this.#loadIfKept();
     else if (!this.#pending) this.#scheduleIdleStop();
   }
 
@@ -198,8 +201,12 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     const before = this.#preferences.get().modelId;
     const saved = yield* this.#preferences.set(settings);
     if (saved.modelId !== before) {
-      if (isLocalSpeechModelId(before) && !this.#localModelRequests) yield* this.#modelFor(before).cancel();
-      if (!this.#pending) this.#stopHost();
+      if (isLocalSpeechModelId(before) && (this.#localModelRequests.get(before) ?? 0) === 0)
+        yield* this.#modelFor(before).cancel();
+      if (!this.#pending) {
+        this.#stopHost();
+        this.#loadIfKept();
+      }
       yield* this.announceStatus();
     }
     return saved;
@@ -238,12 +245,14 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     onDownload();
     const status = yield* Effect.acquireUseRelease(
       Effect.sync(() => {
-        this.#localModelRequests++;
+        this.#localModelRequests.set(modelId, (this.#localModelRequests.get(modelId) ?? 0) + 1);
       }),
       () => model.prepare(),
       () =>
         Effect.sync(() => {
-          this.#localModelRequests--;
+          const remaining = (this.#localModelRequests.get(modelId) ?? 1) - 1;
+          if (remaining <= 0) this.#localModelRequests.delete(modelId);
+          else this.#localModelRequests.set(modelId, remaining);
         }),
     );
     return status.phase === "ready" ? ("ready" as const) : ("model" as const);
@@ -260,11 +269,10 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   }).bind(this);
 
   readonly removeModel = Effect.fn("VoiceSpeech.removeModel")(function* (this: VoiceSpeechService) {
+    const cloud = this.#cloudStatus();
+    if (cloud) return cloud;
     const modelId = this.#activeLocalModelId();
-    const removed = yield* this.#requests.withPermit(
-      this.#modelFor(modelId).remove(Effect.suspend(() => this.#endHost())),
-    );
-    return this.#cloudStatus() ?? removed;
+    return yield* this.#requests.withPermit(this.#modelFor(modelId).remove(Effect.suspend(() => this.#endHost())));
   }).bind(this);
 
   readonly speak = Effect.fn("VoiceSpeech.speak")(function* (this: VoiceSpeechService, input: SpeechInput) {
@@ -354,11 +362,11 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   }).bind(this);
 
   readonly warm = Effect.fn("VoiceSpeech.warm")(function* (this: VoiceSpeechService) {
-    if (isLocalSpeechModelId(this.#preferences.get().modelId)) yield* this.#load();
+    const { modelId } = this.#preferences.get();
+    if (isLocalSpeechModelId(modelId)) yield* this.#load(modelId);
   }).bind(this);
 
-  readonly #load = Effect.fn("VoiceSpeech.load")(function* (this: VoiceSpeechService) {
-    const modelId = this.#activeLocalModelId();
+  readonly #load = Effect.fn("VoiceSpeech.load")(function* (this: VoiceSpeechService, modelId: LocalSpeechModelId) {
     const startedAt = Date.now();
     yield* this.#requests.withPermit(
       Effect.gen({ self: this }, function* () {
@@ -375,6 +383,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   }).bind(this);
 
   readonly shutdown = Effect.fn("VoiceSpeech.shutdown")(function* (this: VoiceSpeechService) {
+    this.#keepLoadedModel = null;
     this.#stopHost();
     for (const modelId of LOCAL_SPEECH_MODEL_IDS) yield* this.#models[modelId].shutdown();
   }, Effect.uninterruptible).bind(this);
@@ -498,7 +507,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
 
   #scheduleIdleStop(): void {
     this.#cancelIdleStop();
-    if (!this.#host || this.#keepLoaded) return;
+    if (!this.#host || this.#keepLoadedModel !== null) return;
     this.#idleTimer = setTimeout(() => this.#stopHost(), this.#usedOften() ? FREQUENT_USE_IDLE_MS : HOST_IDLE_MS);
     this.#idleTimer.unref();
   }
@@ -509,7 +518,8 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   }
 
   #loadIfKept(): void {
-    if (this.#keepLoaded) void Effect.runPromise(this.#load()).catch(() => undefined);
+    const modelId = this.#keepLoadedModel;
+    if (modelId) void Effect.runPromise(this.#load(modelId)).catch(() => undefined);
   }
 
   #cancelIdleStop(): void {

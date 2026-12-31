@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { PokkaNativeFailure, speakWithPokka } from "./pokka-native";
+import { PokkaNativeFailure, speakWithPokka, unloadPokka } from "./pokka-native";
 import type { VoiceSpeechFailure, VoiceSpeechRequest, VoiceSpeechResponse } from "./voice-speech-protocol";
 
 const DENOISING_STEPS = 8;
@@ -181,6 +181,7 @@ function modelSpeed(language: string) {
 async function speak(request: VoiceSpeechRequest): Promise<{ pcm: Uint8Array; sampleRate: number }> {
   if (request.engine === "pokka") {
     if (!request.pokkaLibraryPath) throw new HostFailure("runtime-unavailable");
+    loading = null;
     try {
       const audio = speakWithPokka({
         libraryPath: request.pokkaLibraryPath,
@@ -199,6 +200,7 @@ async function speak(request: VoiceSpeechRequest): Promise<{ pcm: Uint8Array; sa
       throw new HostFailure(error instanceof PokkaNativeFailure ? error.category : "inference-failed");
     }
   }
+  unloadPokka();
   const { addon, tts } = await ttsFor(request);
   if (request.loadOnly) return { pcm: new Uint8Array(0), sampleRate: 0 };
   const fast = request.startOfVoiceReply || request.selectionSpeed === 2;
@@ -231,8 +233,13 @@ function isRequest(value: unknown): value is VoiceSpeechRequest {
     (!("engine" in value) || value.engine === "supertonic" || value.engine === "pokka") &&
     "addonPath" in value &&
     typeof value.addonPath === "string" &&
-    (!("pokkaLibraryPath" in value) || typeof value.pokkaLibraryPath === "string") &&
-    (!("pokkaVoice" in value) || typeof value.pokkaVoice === "string") &&
+    (!("pokkaLibraryPath" in value) ||
+      value.pokkaLibraryPath === undefined ||
+      typeof value.pokkaLibraryPath === "string") &&
+    (!("pokkaVoice" in value) || value.pokkaVoice === undefined || typeof value.pokkaVoice === "string") &&
+    (!("engine" in value) ||
+      value.engine !== "pokka" ||
+      ("pokkaLibraryPath" in value && typeof value.pokkaLibraryPath === "string")) &&
     "modelDirectory" in value &&
     typeof value.modelDirectory === "string" &&
     "text" in value &&

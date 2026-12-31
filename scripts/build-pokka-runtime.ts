@@ -31,6 +31,8 @@ export interface PokkaRuntimeLock {
 
 const SHA256_RE = /^[0-9a-f]{64}$/u;
 const COMMIT_RE = /^[0-9a-f]{40}$/u;
+const WINDOWS_RUST_FLAGS_VARIABLE = "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS";
+const STATIC_C_RUNTIME_FLAG = "-C target-feature=+crt-static";
 
 const POKKA_CAPI_CARGO_TOML = `[package]
 name = "pokka-capi"
@@ -55,15 +57,26 @@ const POKKA_CAPI_LIB_RS = `use pokka_core::{
     chunking, default_chunk_max_steps, short_chunk_silence_samples, ChunkAccumulator, GenParams,
     PokkaFrontend, Runtime, DEFAULT_FADE_SAMPLES, DEFAULT_MAX_PAUSE_SAMPLES, SAMPLE_RATE,
 };
+use std::any::Any;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::os::raw::c_char;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
 pub struct PokkaHandle {
     runtime: Runtime,
     frontend: PokkaFrontend,
-    backend_name: CString,
+}
+
+fn panic_message(payload: Box<dyn Any + Send>) -> String {
+    if let Some(msg) = payload.downcast_ref::<&str>() {
+        (*msg).to_string()
+    } else if let Some(msg) = payload.downcast_ref::<String>() {
+        msg.clone()
+    } else {
+        "Pokka runtime panicked.".to_string()
+    }
 }
 
 unsafe fn write_err(err: *mut c_char, err_len: usize, msg: &str) {
@@ -90,55 +103,54 @@ pub unsafe extern "C" fn pokka_load(
     err: *mut c_char,
     err_len: usize,
 ) -> *mut PokkaHandle {
-    let dir = match read_cstr(bundle_dir) {
-        Some(s) if !s.is_empty() => s,
-        _ => {
-            write_err(err, err_len, "Invalid bundle directory.");
-            return ptr::null_mut();
+    match catch_unwind(AssertUnwindSafe(|| {
+        let dir = match read_cstr(bundle_dir) {
+            Some(s) if !s.is_empty() => s,
+            _ => {
+                write_err(err, err_len, "Invalid bundle directory.");
+                return ptr::null_mut();
+            }
+        };
+        let backend_str = read_cstr(backend).filter(|s| !s.is_empty()).unwrap_or("auto");
+        let runtime = match Runtime::new(dir, true, backend_str) {
+            Ok(r) => r,
+            Err(e) => {
+                write_err(err, err_len, &e);
+                return ptr::null_mut();
+            }
+        };
+        let frontend = match PokkaFrontend::from_bundle_dir(dir) {
+            Ok(f) => f,
+            Err(e) => {
+                write_err(err, err_len, &e);
+                return ptr::null_mut();
+            }
+        };
+        Box::into_raw(Box::new(PokkaHandle { runtime, frontend }))
+    })) {
+        Ok(handle) => handle,
+        Err(payload) => {
+            write_err(err, err_len, &panic_message(payload));
+            ptr::null_mut()
         }
-    };
-    let backend_str = read_cstr(backend).filter(|s| !s.is_empty()).unwrap_or("auto");
-    let runtime = match Runtime::new(dir, true, backend_str) {
-        Ok(r) => r,
-        Err(e) => {
-            write_err(err, err_len, &e);
-            return ptr::null_mut();
-        }
-    };
-    let frontend = match PokkaFrontend::from_bundle_dir(dir) {
-        Ok(f) => f,
-        Err(e) => {
-            write_err(err, err_len, &e);
-            return ptr::null_mut();
-        }
-    };
-    let backend_name = CString::new(runtime.name()).unwrap_or_else(|_| CString::new("cpu").unwrap());
-    Box::into_raw(Box::new(PokkaHandle {
-        runtime,
-        frontend,
-        backend_name,
-    }))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn pokka_backend_name(handle: *const PokkaHandle) -> *const c_char {
-    if handle.is_null() {
-        return ptr::null();
     }
-    (*handle).backend_name.as_ptr()
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pokka_free(handle: *mut PokkaHandle) {
     if !handle.is_null() {
-        drop(Box::from_raw(handle));
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            drop(Box::from_raw(handle));
+        }));
     }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pokka_free_samples(ptr: *mut f32, len: usize) {
     if !ptr.is_null() && len > 0 {
-        drop(Vec::from_raw_parts(ptr, len, len));
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            drop(Box::from_raw(ptr::slice_from_raw_parts_mut(ptr, len)));
+        }));
     }
 }
 
@@ -157,119 +169,129 @@ pub unsafe extern "C" fn pokka_speak(
     err: *mut c_char,
     err_len: usize,
 ) -> i32 {
-    if handle.is_null() || out_samples.is_null() || out_len.is_null() || out_sample_rate.is_null() {
-        write_err(err, err_len, "Null pointer argument.");
-        return -1;
-    }
-    *out_samples = ptr::null_mut();
-    *out_len = 0;
-    *out_sample_rate = SAMPLE_RATE as u32;
-
-    let text_str = match read_cstr(text) {
-        Some(s) => s,
-        None => {
-            write_err(err, err_len, "Invalid UTF-8 text.");
+    match catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() || out_samples.is_null() || out_len.is_null() || out_sample_rate.is_null() {
+            write_err(err, err_len, "Null pointer argument.");
             return -1;
         }
-    };
-    let raw_lang = read_cstr(lang).filter(|s| !s.is_empty()).unwrap_or("auto");
-    let lang_str = if raw_lang == "auto" {
-        pokka_core::language::detect(text_str).unwrap_or("en")
-    } else {
-        raw_lang
-    };
-    let voice_opt = read_cstr(voice).filter(|s| !s.is_empty());
-    let variety_opt = read_cstr(variety).filter(|s| !s.is_empty());
-    let eff_var = variety_opt.or((lang_str == "en").then_some("en-US"));
-    let mapped_voice = match (lang_str, voice_opt) {
-        ("en", Some("F1")) => Some("en-us-f"),
-        ("en", Some("F2")) => Some("en-us-f2"),
-        ("en", Some("F3")) => Some("en-gb-f"),
-        ("en", Some("F4")) => Some("en-intl-f"),
-        ("en", Some("F5")) => Some("en-us-f"),
-        ("en", Some("M1")) => Some("en-us-m"),
-        ("en", Some("M2")) => Some("en-us-m2"),
-        ("en", Some("M3")) => Some("en-gb-m"),
-        ("en", Some("M4")) => Some("en-au-m"),
-        ("en", Some("M5")) => Some("en-intl-m"),
-        ("es", Some(v)) if v.starts_with('M') => Some("es-m"),
-        ("hi", Some(v)) if v.starts_with('M') => Some("hi-m"),
-        ("ja", Some(v)) if v.starts_with('F') => Some("ja-f"),
-        ("ko", Some(v)) if v.starts_with('F') => Some("ko-f"),
-        ("ru", Some(v)) if v.starts_with('F') => Some("ru-f"),
-        (_, Some(v)) if (v.starts_with('F') || v.starts_with('M')) && v.len() == 2 => Some(lang_str),
-        (_, other) => other,
-    };
-    let voice_key = mapped_voice.unwrap_or(lang_str);
+        *out_samples = ptr::null_mut();
+        *out_len = 0;
+        *out_sample_rate = SAMPLE_RATE as u32;
 
-    let h = &*handle;
-    let (_, v_lat) = match h.runtime.resolve_voice(voice_key, eff_var) {
-        Ok(v) => v,
-        Err(_) => match h.runtime.resolve_voice(lang_str, eff_var) {
+        let text_str = match read_cstr(text) {
+            Some(s) => s,
+            None => {
+                write_err(err, err_len, "Invalid UTF-8 text.");
+                return -1;
+            }
+        };
+        let raw_lang = read_cstr(lang).filter(|s| !s.is_empty()).unwrap_or("auto");
+        let lang_str = if raw_lang == "auto" {
+            pokka_core::language::detect(text_str).unwrap_or("en")
+        } else {
+            raw_lang
+        };
+        let voice_opt = read_cstr(voice).filter(|s| !s.is_empty());
+        let variety_opt = read_cstr(variety).filter(|s| !s.is_empty());
+        let eff_var = variety_opt.or((lang_str == "en").then_some("en-US"));
+        let mapped_voice = match (lang_str, voice_opt) {
+            ("en", Some("F1")) => Some("en-us-f"),
+            ("en", Some("F2")) => Some("en-us-f2"),
+            ("en", Some("F3")) => Some("en-gb-f"),
+            ("en", Some("F4")) => Some("en-intl-f"),
+            ("en", Some("F5")) => Some("en-us-f"),
+            ("en", Some("M1")) => Some("en-us-m"),
+            ("en", Some("M2")) => Some("en-us-m2"),
+            ("en", Some("M3")) => Some("en-gb-m"),
+            ("en", Some("M4")) => Some("en-au-m"),
+            ("en", Some("M5")) => Some("en-intl-m"),
+            ("es", Some(v)) if v.starts_with('M') => Some("es-m"),
+            ("hi", Some(v)) if v.starts_with('M') => Some("hi-m"),
+            ("ja", Some(v)) if v.starts_with('F') => Some("ja-f"),
+            ("ko", Some(v)) if v.starts_with('F') => Some("ko-f"),
+            ("ru", Some(v)) if v.starts_with('F') => Some("ru-f"),
+            (_, Some(v)) if (v.starts_with('F') || v.starts_with('M')) && v.len() == 2 => Some(lang_str),
+            (_, other) => other,
+        };
+        let voice_key = mapped_voice.unwrap_or(lang_str);
+
+        let h = &*handle;
+        let (_, v_lat) = match h.runtime.resolve_voice(voice_key, eff_var) {
             Ok(v) => v,
-            Err(e) => {
-                write_err(err, err_len, &e);
-                return -1;
+            Err(_) => match h.runtime.resolve_voice(lang_str, eff_var) {
+                Ok(v) => v,
+                Err(e) => {
+                    write_err(err, err_len, &e);
+                    return -1;
+                }
+            },
+        };
+
+        let max_tok = chunking::default_max_tokens(lang_str);
+        let mut encode_cache: HashMap<String, Vec<u32>> = HashMap::new();
+        let count = |s: &str| -> Result<usize, String> {
+            if let Some(ids) = encode_cache.get(s) {
+                return Ok(ids.len());
             }
-        },
-    };
-
-    let max_tok = chunking::default_max_tokens(lang_str);
-    let mut encode_cache: HashMap<String, Vec<u32>> = HashMap::new();
-    let count = |s: &str| -> Result<usize, String> {
-        if let Some(ids) = encode_cache.get(s) {
-            return Ok(ids.len());
-        }
-        let ids = h.frontend.encode(lang_str, s, eff_var);
-        let len = ids.len();
-        encode_cache.insert(s.to_string(), ids);
-        Ok(len)
-    };
-    let plan = match chunking::split_chunks(text_str, max_tok, true, 25, false, count) {
-        Ok(p) => p,
-        Err(e) => {
-            write_err(err, err_len, &e);
-            return -1;
-        }
-    };
-
-    let mut acc = ChunkAccumulator::new(DEFAULT_FADE_SAMPLES, Some(DEFAULT_MAX_PAUSE_SAMPLES));
-    let n_chunks = plan.len();
-    for (ci, chunk) in plan.into_iter().enumerate() {
-        let toks = match encode_cache.remove(&chunk.text) {
-            Some(ids) => ids,
-            None => h.frontend.encode(lang_str, &chunk.text, eff_var),
+            let ids = h.frontend.encode(lang_str, s, eff_var);
+            let len = ids.len();
+            encode_cache.insert(s.to_string(), ids);
+            Ok(len)
         };
-        if toks.is_empty() {
-            continue;
-        }
-        let max_sil = short_chunk_silence_samples(&chunk.text, toks.len());
-        let params = GenParams {
-            temp: if temp.is_finite() && temp >= 0.0 { temp } else { 0.25 },
-            max_steps: default_chunk_max_steps(toks.len()),
-            chunk_frames: 8,
-            seed: seed + ci as u64,
-            ..GenParams::default()
-        };
-        let (w_raw, _st, _cap) = match h.runtime.synthesize_with_attn(&toks, v_lat, &params, max_sil, false) {
-            Ok(res) => res,
+        let plan = match chunking::split_chunks(text_str, max_tok, true, 25, false, count) {
+            Ok(p) => p,
             Err(e) => {
                 write_err(err, err_len, &e);
                 return -1;
             }
         };
-        acc.push_chunk(&w_raw, None, &[], chunk.paragraph_end, ci + 1 == n_chunks);
+
+        let mut acc = ChunkAccumulator::new(DEFAULT_FADE_SAMPLES, Some(DEFAULT_MAX_PAUSE_SAMPLES));
+        let n_chunks = plan.len();
+        for (ci, chunk) in plan.into_iter().enumerate() {
+            let toks = match encode_cache.remove(&chunk.text) {
+                Some(ids) => ids,
+                None => h.frontend.encode(lang_str, &chunk.text, eff_var),
+            };
+            if toks.is_empty() {
+                continue;
+            }
+            let max_sil = short_chunk_silence_samples(&chunk.text, toks.len());
+            let params = GenParams {
+                temp: if temp.is_finite() && temp >= 0.0 { temp } else { 0.25 },
+                max_steps: default_chunk_max_steps(toks.len()),
+                chunk_frames: 8,
+                seed: seed + ci as u64,
+                ..GenParams::default()
+            };
+            let (w_raw, _st, _cap) = match h.runtime.synthesize_with_attn(&toks, v_lat, &params, max_sil, false) {
+                Ok(res) => res,
+                Err(e) => {
+                    write_err(err, err_len, &e);
+                    return -1;
+                }
+            };
+            acc.push_chunk(&w_raw, None, &[], chunk.paragraph_end, ci + 1 == n_chunks);
+        }
+
+        let boxed = acc.pcm.into_boxed_slice();
+        let len = boxed.len();
+        let ptr = if len == 0 {
+            ptr::null_mut()
+        } else {
+            Box::into_raw(boxed) as *mut f32
+        };
+        *out_samples = ptr;
+        *out_len = len;
+        *out_sample_rate = SAMPLE_RATE as u32;
+        0
+    })) {
+        Ok(status) => status,
+        Err(payload) => {
+            write_err(err, err_len, &panic_message(payload));
+            -1
+        }
     }
-
-    let mut pcm = acc.pcm;
-    pcm.shrink_to_fit();
-    let len = pcm.len();
-    let ptr = pcm.as_mut_ptr();
-    std::mem::forget(pcm);
-    *out_samples = ptr;
-    *out_len = len;
-    *out_sample_rate = SAMPLE_RATE as u32;
-    0
 }
 `;
 
@@ -489,6 +511,13 @@ export async function buildPokkaSharedLibrary(outputPath: string, root = process
 
     const features = process.platform === "darwin" && process.arch === "arm64" ? "parallel,wgpu-gpu" : "parallel";
     const targetDir = join(workRoot, "cargo-target");
+    const env: NodeJS.ProcessEnv = { ...process.env, RUSTC_BOOTSTRAP: "1" };
+    if (process.platform === "win32") {
+      const existing = env[WINDOWS_RUST_FLAGS_VARIABLE] ?? "";
+      env[WINDOWS_RUST_FLAGS_VARIABLE] = existing.includes(STATIC_C_RUNTIME_FLAG)
+        ? existing
+        : [existing, STATIC_C_RUNTIME_FLAG].filter(Boolean).join(" ");
+    }
     const stdout = execFileSync(
       "cargo",
       [
@@ -507,7 +536,7 @@ export async function buildPokkaSharedLibrary(outputPath: string, root = process
       {
         cwd: rustDir,
         encoding: "utf8",
-        env: { ...process.env, RUSTC_BOOTSTRAP: "1" },
+        env,
         stdio: ["ignore", "pipe", "inherit"],
       },
     );
@@ -522,6 +551,14 @@ export async function buildPokkaSharedLibrary(outputPath: string, root = process
         event !== null &&
         "reason" in event &&
         event.reason === "compiler-artifact" &&
+        "target" in event &&
+        typeof event.target === "object" &&
+        event.target !== null &&
+        "name" in event.target &&
+        event.target.name === "pokka" &&
+        "kind" in event.target &&
+        Array.isArray(event.target.kind) &&
+        event.target.kind.includes("cdylib") &&
         "filenames" in event &&
         Array.isArray(event.filenames)
       ) {

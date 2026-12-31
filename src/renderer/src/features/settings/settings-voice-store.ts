@@ -31,6 +31,7 @@ import { currentText } from "@openbot/ui/text";
 import { createEffect, createStore } from "solid-js";
 import { desktopAnalytics } from "../../analytics";
 import { automaticWithoutPreferredLanguages, tinyAsrInstalled } from "../conversation/voice-languages";
+import { speechModelFindsLanguage } from "../speech/speech-model";
 import { readAloud, stopSpeech } from "../speech/speech-playback";
 import { changeSpeechSpeed, speechSpeed, updateSpeechSettings } from "../speech/speech-speed";
 import { voicePort } from "./voice-port";
@@ -579,7 +580,7 @@ export function createSettingsVoiceStore(active: () => boolean, hasLocalServer: 
       draft.speech.listening = true;
     });
     try {
-      await readAloud(sample, isSpeechLanguage(locale) ? locale : "en");
+      await readAloud(sample, isSpeechLanguage(locale) ? locale : speechModelFindsLanguage() ? null : "en");
     } catch (error) {
       fail(error, "settings.voice.speech.listenFailed");
     } finally {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "recipeVersion": 2,
+  "recipeVersion": 3,
   "repository": "https://github.com/bgub/pokka",
   "commit": "2a3e42b859165804536a8299b20c634f89fbf79a",
   "license": "Apache-2.0",

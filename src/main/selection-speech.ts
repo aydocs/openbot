@@ -6,6 +6,7 @@ import {
   isLocalSpeechModelId,
   isPokkaSpeechModelId,
   isSpeechLanguage,
+  type LocalSpeechModelId,
   type SelectionPopupAction,
   type SelectionSpeechConfiguration,
   type SelectionSpeechControls,
@@ -55,7 +56,7 @@ interface ActiveSelection {
   window: ReaderWindow;
   abort: AbortController;
   started: boolean;
-  localModelReady: boolean;
+  preparedLocalModelId: LocalSpeechModelId | null;
   language: SpeechLanguage | null;
   controls: SelectionSpeechControls;
   failure: SelectionSpeechNotice;
@@ -122,7 +123,7 @@ export class SelectionSpeech {
     if (!config) {
       this.#enabled = false;
       this.#shortcutKey = null;
-      this.#options.speech.setKeepLoaded(false);
+      this.#options.speech.setKeepLoaded(null);
       this.#popup?.disable();
       this.stop();
       return this.#shortcut.configure(null);
@@ -130,7 +131,8 @@ export class SelectionSpeech {
     const window = this.#options.getMainWindow();
     if (!window || window.isDestroyed()) return "unavailable";
     this.#controls = config.controls;
-    this.#options.speech.setKeepLoaded(config.keepLoaded && !cloudSpeechModel(this.#currentControls().modelId));
+    const { modelId } = this.#currentControls();
+    this.#options.speech.setKeepLoaded(config.keepLoaded && isLocalSpeechModelId(modelId) ? modelId : null);
     if (this.#active) this.#changeControls(this.#active, this.#currentControls());
     if (!this.#followed.has(window)) {
       this.#followed.add(window);
@@ -227,13 +229,14 @@ export class SelectionSpeech {
         if (!this.keys()[cloud.provider]) return yield* Effect.fail({ keyOf: cloud.provider });
         return;
       }
-      if (request.language === null) return yield* Effect.fail("unsupported" as const);
-      if (request.localModelReady) return;
       const localModelId = isLocalSpeechModelId(modelId) ? modelId : SPEECH_MODEL_ID;
+      if (request.language === null && !isPokkaSpeechModelId(localModelId))
+        return yield* Effect.fail("unsupported" as const);
+      if (request.preparedLocalModelId === localModelId) return;
       const status = yield* this.#options.speech
         .prepareLocalModel(() => this.#options.notify("downloading"), localModelId)
         .pipe(Effect.catch(() => Effect.succeed("model" as const)));
-      request.localModelReady = status === "ready";
+      request.preparedLocalModelId = status === "ready" ? localModelId : null;
       if (request.controls.modelId !== modelId) continue;
       if (status !== "ready") return yield* Effect.fail(status);
       return;
@@ -272,7 +275,7 @@ export class SelectionSpeech {
       window,
       abort: new AbortController(),
       started: false,
-      localModelReady: false,
+      preparedLocalModelId: null,
       language: null,
       controls: this.#currentControls(),
       failure: "failed",
@@ -358,7 +361,7 @@ export class SelectionSpeech {
   destroy(): void {
     this.#destroyed = true;
     this.#enabled = false;
-    this.#options.speech.setKeepLoaded(false);
+    this.#options.speech.setKeepLoaded(null);
     this.#popup?.disable();
     this.stop();
     this.#shortcut.destroy();

@@ -35,6 +35,7 @@ interface LoadedPokkaLibrary {
 
 interface LoadedPokkaModel {
   key: string;
+  library: LoadedPokkaLibrary;
   handle: unknown;
 }
 
@@ -75,18 +76,22 @@ function loadLibrary(libraryPath: string): LoadedPokkaLibrary {
   }
 }
 
+export function unloadPokka(): void {
+  if (!loadedModel) return;
+  const { library, handle } = loadedModel;
+  loadedModel = null;
+  library.ffi.pokka_free(handle);
+}
+
 function ensureModel(libraryPath: string, modelDirectory: string): { library: LoadedPokkaLibrary; handle: unknown } {
   const library = loadLibrary(libraryPath);
   const key = `${libraryPath}\n${modelDirectory}`;
   if (loadedModel?.key === key) return { library, handle: loadedModel.handle };
-  if (loadedModel) {
-    library.ffi.pokka_free(loadedModel.handle);
-    loadedModel = null;
-  }
+  unloadPokka();
   const err = Buffer.alloc(ERROR_BUFFER_BYTES);
   const handle = library.ffi.pokka_load(modelDirectory, "auto", err, err.length);
   if (!handle) throw new PokkaNativeFailure("model-load-failed", readCString(err) || "model-load-failed");
-  loadedModel = { key, handle };
+  loadedModel = { key, library, handle };
   return { library, handle };
 }
 

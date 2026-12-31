@@ -269,16 +269,17 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
     },
     downloadSpeechModel: downloadSpeech,
     cancelSpeechModelDownload: async () => {
+      if (!isLocalSpeechModelId(speechSettings.modelId)) return speechStatus();
       const transfer = speechTransfer;
       if (!transfer) return speechStatus();
       speechTransfer = null;
-      const modelId = isLocalSpeechModelId(speechSettings.modelId) ? speechSettings.modelId : SPEECH_MODEL_ID;
-      setSpeechStatus({ modelId, phase: "missing", progress: null, message: null });
+      setSpeechStatus({ modelId: speechSettings.modelId, phase: "missing", progress: null, message: null });
       transfer.settle(speechStatus());
       return speechStatus();
     },
     removeSpeechModel: async () => {
-      const modelId = isLocalSpeechModelId(speechSettings.modelId) ? speechSettings.modelId : SPEECH_MODEL_ID;
+      if (!isLocalSpeechModelId(speechSettings.modelId)) return speechStatus();
+      const modelId = speechSettings.modelId;
       speechTransfer?.settle({ modelId, phase: "missing", progress: null, message: null });
       speechTransfer = null;
       setSpeechStatus({ modelId, phase: "missing", progress: null, message: null });
