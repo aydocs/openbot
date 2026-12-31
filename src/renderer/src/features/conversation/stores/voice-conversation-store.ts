@@ -14,6 +14,7 @@ import {
 } from "@openbot/contracts/ipc";
 import {
   GOODBYE_LIMIT_MS,
+  REPLY_ECHO_MS,
   startsWithCiao,
   type VoiceCallEnding,
   voiceCallEnding,
@@ -110,6 +111,7 @@ function currentRecording(turn: Turn): Recording {
     chunks: turn.chunks,
     startedAt: turn.startedAt,
     interrupted: turn.interrupted,
+    overCiao: turn.overCiao,
     heldCheck: turn.heldCheck,
     openMicrophone: turn.openMicrophone,
     voiceDb: turn.level.turnLoudestDb(),
@@ -174,6 +176,7 @@ interface Recording {
   chunks: Blob[];
   startedAt: number;
   interrupted: boolean;
+  overCiao: boolean;
   heldCheck: Promise<void> | undefined;
   openMicrophone: boolean;
   voiceDb?: number;
@@ -262,6 +265,8 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
   let followingReplies = 0;
   let sentHeard = "";
   let agentReplied = false;
+  let replyPart = "";
+  let replyPartAt = Number.NEGATIVE_INFINITY;
   let waitingSend = 0;
   let sending = 0;
   const startedAt = performance.now();
@@ -788,6 +793,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       timers: [],
       startedAt: performance.now(),
       interrupted: false,
+      overCiao: false,
       spoke: false,
       quietSpeechAt: Number.NEGATIVE_INFINITY,
       roomNoise: false,
@@ -1095,6 +1101,8 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
 
   function startSpeech(current: Turn): void {
     current.spoke = true;
+    const isReplyStart = performance.now() - replyPartAt <= REPLY_ECHO_MS;
+    current.overCiao = startsWithCiao(reading()?.part ?? (isReplyStart ? replyPart : ""));
     if (!cloud && !ownServer) void deps.voice.prepareModel().catch(() => undefined);
     if (notifyUtterance) {
       current.utterance = { id: ++nextUtteranceId, ended: false };
@@ -1371,7 +1379,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       if (!quick && !disposed && own === generation) resumeListening();
       return;
     }
-    const mayHearCiao = held && !talk.push() && startsWithCiao(reading()?.part ?? "");
+    const mayHearCiao = current.overCiao && !talk.push();
     const ending = voiceCallEnding(text, deps.agentName(), agentReplied && !mayHearCiao);
     if (current.interrupted && !ending) {
       deps.keepWords(text);
@@ -1744,10 +1752,13 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     createEffect(
       () => {
         const reply = reading();
-        return reply !== null && !reply.paused && reply.elapsed > 0;
+        return reply !== null && !reply.paused && reply.elapsed > 0 ? reply.part : null;
       },
-      (replying) => {
-        if (replying && sentHeard) agentReplied = true;
+      (part) => {
+        if (part === null) return;
+        if (sentHeard) agentReplied = true;
+        replyPart = part;
+        replyPartAt = performance.now();
       },
     );
   function phase(): VoicePhase {

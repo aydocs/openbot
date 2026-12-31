@@ -189,6 +189,15 @@ class AudioNodeStub {
   addEventListener(): void {}
   getFloatTimeDomainData(): void {}
 }
+class AudioSourceStub extends AudioNodeStub {
+  onended: (() => void) | null = null;
+  start(): void {}
+  stop(): void {}
+}
+const playedSources: AudioSourceStub[] = [];
+function endPlayback(): void {
+  for (const source of playedSources.splice(0)) source.onended?.();
+}
 class AudioContextStub {
   readonly currentTime = 0;
   readonly sampleRate = 48_000;
@@ -201,7 +210,11 @@ class AudioContextStub {
     duration: length / rate,
     copyToChannel: () => undefined,
   });
-  createBufferSource = () => Object.assign(new AudioNodeStub(), { start: () => undefined, stop: () => undefined });
+  createBufferSource = () => {
+    const source = new AudioSourceStub();
+    playedSources.push(source);
+    return source;
+  };
   close = async () => undefined;
 }
 const track = { enabled: true, stop: () => undefined, addEventListener(): void {} };
@@ -559,22 +572,38 @@ check(
   ciaoPhrases,
 );
 
-type CallEvent = readonly ["user" | "assistant", string, boolean?] | "user starts" | "user starts over the reply";
+type CallEvent =
+  | readonly ["user" | "assistant", string, boolean?]
+  | number
+  | "reply starts"
+  | "user starts"
+  | "user starts over the reply";
 function ciaoEnds(...events: CallEvent[]): boolean {
   const replies = createCallReplies();
   for (const event of events)
-    if (typeof event === "string") replies.userStarts(event !== "user starts");
+    if (typeof event === "number") advance(event);
+    else if (event === "reply starts") replies.replyStarts();
+    else if (typeof event === "string") replies.userStarts(event !== "user starts");
     else replies.hear(event[0], event[1], event[2] ?? true);
   return voiceCallEnding("Ciao", agent.name, replies.repliedBeforeUser()) !== null;
 }
-const firstCiao: CallEvent[] = ["user starts", ["user", "Ciao"]];
+const firstCiao: CallEvent[] = ["user starts", ["user", "Ciao"], "reply starts"];
 const ciaoAnswer: CallEvent = ["assistant", "Ciao! Come posso aiutarti?"];
 const ciaoCases = {
   first: ciaoEnds(...firstCiao),
-  afterReply: ciaoEnds(...firstCiao, ciaoAnswer, "user starts", ["user", "Ciao"]),
+  afterReply: ciaoEnds(...firstCiao, ciaoAnswer, 2_500, "user starts", ["user", "Ciao"]),
   overOtherReply: ciaoEnds(...firstCiao, ["assistant", "Dimmi pure."], "user starts over the reply", ["user", "Ciao"]),
-  beforeLateWords: ciaoEnds(...firstCiao, ciaoAnswer, "user starts", ["assistant", "Ciao!", false], ["user", "Ciao"]),
+  beforeLateWords: ciaoEnds(
+    ...firstCiao,
+    ciaoAnswer,
+    2_500,
+    "user starts",
+    "reply starts",
+    ["assistant", "Ciao!", false],
+    ["user", "Ciao"],
+  ),
   echo: ciaoEnds(...firstCiao, ciaoAnswer, "user starts over the reply", ["user", "Ciao"]),
+  echoAfterShortReply: ciaoEnds(...firstCiao, ["assistant", "Ciao!"], 1_400, "user starts", ["user", "Ciao"]),
   echoAfterNotice: ciaoEnds(
     ...firstCiao,
     ["assistant", "Un momento."],
@@ -591,6 +620,7 @@ check(
     overOtherReply: true,
     beforeLateWords: true,
     echo: false,
+    echoAfterShortReply: false,
     echoAfterNotice: false,
   }),
   ciaoCases,
@@ -2715,12 +2745,16 @@ check(
 );
 
 const ciaoReply = "Ciao! Come posso aiutarti?";
-async function afterGreeting(run: (call: SocketStub) => void, greeting = heardAs("Ciao")): Promise<number> {
+async function afterGreeting(
+  run: (call: SocketStub) => void,
+  greeting = heardAs("Ciao"),
+  reply = ciaoReply,
+): Promise<number> {
   track.enabled = true;
   const call = await startCall();
   const before = endings;
   receiveAll(call, ...greeting);
-  replyPart(call, ciaoReply);
+  replyPart(call, reply);
   run(call);
   advance(10_000);
   await Bun.sleep(0);
@@ -2750,6 +2784,23 @@ echoEndings["with no speech events"] = await afterGreeting(
   },
   [transcript("Ciao")],
 );
+for (const delay of [100, 300, 600, 900])
+  for (const hasSpeechEvents of [true, false])
+    echoEndings[`short reply, ${delay} ms after its sound, ${hasSpeechEvents ? "speech events" : "no speech events"}`] =
+      await afterGreeting(
+        (call) => {
+          call.receive(turnComplete);
+          advance(500);
+          endPlayback();
+          advance(delay);
+          if (hasSpeechEvents) receiveAll(call, speechStarts, speechEnds);
+          call.receive(transcript("Ciao"));
+          replyPart(call, "Dimmi pure.");
+          call.receive(turnComplete);
+        },
+        hasSpeechEvents ? heardAs("Ciao") : [transcript("Ciao")],
+        "Ciao!",
+      );
 check(
   'a reply that starts with "ciao" and comes back through the microphone does not end the call (#46752)',
   Object.values(echoEndings).every((ended) => ended === 0),
@@ -2757,15 +2808,16 @@ check(
 );
 const endedAfterReply = await afterGreeting((call) => {
   call.receive(turnComplete);
-  conversation?.interrupt();
-  advance(2_000);
+  endPlayback();
+  advance(2_500);
   say(call, "Ciao");
   replyPart(call, "Ciao!");
   call.receive(turnComplete);
 });
 const lateGoodbye = await afterGreeting((call) => {
   call.receive(turnComplete);
-  conversation?.interrupt();
+  endPlayback();
+  advance(2_500);
   receiveAll(call, speechStarts, speechEnds);
   replyPart(call, "Ciao!");
   receiveAll(call, transcript("Ciao"), turnComplete);

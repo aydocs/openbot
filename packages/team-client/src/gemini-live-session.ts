@@ -12,6 +12,7 @@ import {
 import {
   comparableWords,
   type GoodbyeWait,
+  REPLY_ECHO_MS,
   startsWithCiao,
   voiceCallEnding,
   waitForGoodbye,
@@ -479,7 +480,8 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
   }
 
   function noteInterruptedReply(): void {
-    interruptedReply = audio.playing() || interruptedTurn ? reply : null;
+    const isReplyStart = performance.now() - reply.startedAt <= REPLY_ECHO_MS;
+    interruptedReply = isReplyStart || audio.playing() || interruptedTurn ? reply : null;
   }
 
   function startLine(): void {

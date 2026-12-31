@@ -368,6 +368,7 @@ function createController({
       if (phase !== "speaking" && !silenceNextReply) setPhase("thinking");
     } else if (turn.step === "reply-started") {
       ending?.replyStarted();
+      callReplies.replyStarts();
       currentReply = turn.id;
       routeCall();
       if (silenceNextReply) {

@@ -236,6 +236,7 @@ export function createCodexLiveConversation(
       if (step !== "speaking" && !silenceNextReply) setStep("thinking");
     } else if (event.type === "turn.created" && turn.role === "assistant") {
       ending?.replyStarted();
+      callReplies.replyStarts();
       currentReply = turn.id;
       if (silenceNextReply) {
         silenceNextReply = false;

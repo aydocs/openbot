@@ -21,6 +21,7 @@ export interface GoodbyeWait {
 
 export interface CallReplies {
   hear(role: "user" | "assistant", text: string, final: boolean): void;
+  replyStarts(): void;
   userStarts(overReply: boolean): void;
   repliedBeforeUser(): boolean;
 }
@@ -29,6 +30,7 @@ export const GOODBYE_LIMIT_MS = 8_000;
 const GOODBYE_START_MS = 3_000;
 const GOODBYE_TAIL_MS = 600;
 const ENDING_LENGTH_LIMIT = 120;
+export const REPLY_ECHO_MS = 2_000;
 
 const SHARED_ENDINGS = ["bye", "bye bye", "goodbye"];
 const SHARED_APPROVALS = ["ok", "okay"];
@@ -1112,6 +1114,7 @@ export function createCallReplies(): CallReplies {
   let agentLine = "";
   let agentLineOpen = false;
   let interruptedLine = "";
+  let replyStartedAt = Number.NEGATIVE_INFINITY;
   let userSpoke = false;
   let userLineOpen = false;
   let agentSpoke = false;
@@ -1139,8 +1142,12 @@ export function createCallReplies(): CallReplies {
       if (agentSpoke && userSpoke) replied = true;
       agentSpoke = false;
     },
+    replyStarts() {
+      replyStartedAt = performance.now();
+    },
     userStarts(overReply) {
-      interruptedLine = overReply ? agentLine : "";
+      const mayHearReply = overReply || performance.now() - replyStartedAt <= REPLY_ECHO_MS;
+      interruptedLine = mayHearReply ? agentLine : "";
     },
     repliedBeforeUser: () => repliedBefore && !startsWithCiao(interruptedLine),
   };
