@@ -817,6 +817,25 @@ export const POKKA_LANGUAGES = [
   "yue",
 ] as const;
 
+const POKKA_MINI_LANGUAGE_SET: ReadonlySet<string> = new Set(POKKA_MINI_LANGUAGES);
+const POKKA_LANGUAGE_SET: ReadonlySet<string> = new Set(POKKA_LANGUAGES);
+
+export function speechModelSupportsLanguage(modelId: SpeechModelId, language: SpeechLanguage | null): boolean {
+  if (cloudSpeechModel(modelId)) return true;
+  if (language === null) return isPokkaSpeechModelId(modelId);
+  if (modelId === POKKA_MINI_SPEECH_MODEL_ID) return POKKA_MINI_LANGUAGE_SET.has(language);
+  if (modelId === POKKA_SPEECH_MODEL_ID) return POKKA_LANGUAGE_SET.has(language);
+  return true;
+}
+
+export function speechModelSupportsLocale(modelId: SpeechModelId, locale: string): boolean {
+  if (cloudSpeechModel(modelId)) return true;
+  const base = locale.split("-")[0]?.toLowerCase() ?? "";
+  if (modelId === POKKA_MINI_SPEECH_MODEL_ID) return POKKA_MINI_LANGUAGE_SET.has(base);
+  if (modelId === POKKA_SPEECH_MODEL_ID) return POKKA_LANGUAGE_SET.has(base);
+  return isSpeechLanguage(base);
+}
+
 export const SPEECH_VOICES = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"] as const;
 export type SpeechVoice = (typeof SPEECH_VOICES)[number];
 

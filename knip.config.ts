@@ -58,6 +58,8 @@ const config: KnipConfig = {
     "import",
     "systemd-run",
     "unshare",
+    "rustc",
+    "rustup",
   ],
   workspaces: {
     ".": {

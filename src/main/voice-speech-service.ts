@@ -8,8 +8,6 @@ import {
   isPokkaSpeechModelId,
   LOCAL_SPEECH_MODEL_IDS,
   type LocalSpeechModelId,
-  POKKA_LANGUAGES,
-  POKKA_MINI_LANGUAGES,
   POKKA_MINI_SPEECH_MODEL_ID,
   POKKA_SPEECH_MODEL_ID,
   SPEECH_MODEL_ID,
@@ -22,6 +20,7 @@ import {
   type SpeechSettings,
   type SpeechSpeed,
   type SpeechVoice,
+  speechModelSupportsLanguage,
   speechVoiceGender,
   VOICE_KEY_PROVIDER_NAMES,
   type VoiceGender,
@@ -61,16 +60,6 @@ const XAI_VOICES_BY_GENDER = {
   female: ["eve", "ara"],
   male: ["leo", "rex"],
 } as const satisfies Record<VoiceGender, readonly XaiSpeechVoice[]>;
-
-const POKKA_MINI_LANGUAGE_SET: ReadonlySet<string> = new Set(POKKA_MINI_LANGUAGES);
-const POKKA_LANGUAGE_SET: ReadonlySet<string> = new Set(POKKA_LANGUAGES);
-
-function pokkaLanguageFor(modelId: LocalSpeechModelId, language: SpeechLanguage | null): string {
-  if (!language) return "auto";
-  if (modelId === POKKA_MINI_SPEECH_MODEL_ID && !POKKA_MINI_LANGUAGE_SET.has(language)) return "auto";
-  if (modelId === POKKA_SPEECH_MODEL_ID && !POKKA_LANGUAGE_SET.has(language)) return "auto";
-  return language;
-}
 
 function voiceForGender<Voice>(voices: Record<VoiceGender, readonly Voice[]>, voice: SpeechVoice): Voice {
   const choices = voices[speechVoiceGender(voice)];
@@ -118,6 +107,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   readonly #apiKeys: VoiceSpeechServiceOptions["apiKeys"];
   readonly #requests = Semaphore.makeUnsafe(1);
   #host: VoiceSpeechHostProcess | null = null;
+  #hostModel: LocalSpeechModelId | null = null;
   #pending: PendingRequest | null = null;
   readonly #localModelRequests = new Map<LocalSpeechModelId, number>();
   #nextRequestId = 1;
@@ -186,8 +176,12 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   setKeepLoaded(modelId: LocalSpeechModelId | null): void {
     if (this.#keepLoadedModel === modelId) return;
     this.#keepLoadedModel = modelId;
-    if (modelId) this.#loadIfKept();
-    else if (!this.#pending) this.#scheduleIdleStop();
+    if (!modelId) {
+      if (!this.#pending) this.#scheduleIdleStop();
+      return;
+    }
+    if (this.#hostModel === modelId) this.#cancelIdleStop();
+    else this.#loadIfKept();
   }
 
   getSettings(): SpeechSettings {
@@ -203,7 +197,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     if (saved.modelId !== before) {
       if (isLocalSpeechModelId(before) && (this.#localModelRequests.get(before) ?? 0) === 0)
         yield* this.#modelFor(before).cancel();
-      if (!this.#pending) {
+      if (!this.#pending && this.#hostModel !== this.#keepLoadedModel) {
         this.#stopHost();
         this.#loadIfKept();
       }
@@ -293,7 +287,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     }
     const modelId = isLocalSpeechModelId(settings.modelId) ? settings.modelId : SPEECH_MODEL_ID;
     const { language } = input;
-    if (language === null && !isPokkaSpeechModelId(modelId))
+    if (!speechModelSupportsLanguage(modelId, language))
       return yield* new VoiceOperationError({ cause: new Error(sourceText("error.voice.speech.failed")) });
     return yield* this.speakLocal({ ...input, language, modelId });
   }).bind(this);
@@ -329,6 +323,8 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     input: LocalSpeechInput,
   ) {
     const modelId = input.modelId ?? this.#activeLocalModelId();
+    if (!speechModelSupportsLanguage(modelId, input.language))
+      return yield* new VoiceOperationError({ cause: new Error(sourceText("error.voice.speech.failed")) });
     const voice = input.voice ?? this.#preferences.get().voice;
     const speakerId = SPEECH_VOICES.indexOf(voice);
     const startedAt = Date.now();
@@ -437,7 +433,8 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
         },
       };
       const isPokka = isPokkaSpeechModelId(modelId);
-      const language = isPokka ? pokkaLanguageFor(modelId, input.language) : (input.language ?? "en");
+      const language = isPokka ? (input.language ?? "auto") : (input.language ?? "en");
+      this.#hostModel = modelId;
       host.send({
         id,
         engine: isPokka ? "pokka" : "supertonic",
@@ -490,6 +487,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     host.onExit(() => {
       if (this.#host !== host) return;
       this.#host = null;
+      this.#hostModel = null;
       this.#cancelIdleStop();
       const pending = this.#pending;
       if (pending)
@@ -507,8 +505,15 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
 
   #scheduleIdleStop(): void {
     this.#cancelIdleStop();
-    if (!this.#host || this.#keepLoadedModel !== null) return;
-    this.#idleTimer = setTimeout(() => this.#stopHost(), this.#usedOften() ? FREQUENT_USE_IDLE_MS : HOST_IDLE_MS);
+    if (!this.#host) return;
+    if (this.#keepLoadedModel !== null && this.#hostModel === this.#keepLoadedModel) return;
+    this.#idleTimer = setTimeout(
+      () => {
+        this.#stopHost();
+        this.#loadIfKept();
+      },
+      this.#usedOften() ? FREQUENT_USE_IDLE_MS : HOST_IDLE_MS,
+    );
     this.#idleTimer.unref();
   }
 
@@ -540,6 +545,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     this.#cancelIdleStop();
     const host = this.#host;
     this.#host = null;
+    this.#hostModel = null;
     host?.kill();
   }
 }

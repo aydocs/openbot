@@ -10,10 +10,12 @@ import {
   LOCAL_SERVER_ID,
   PREFERRED_VOICE_LANGUAGES_LIMIT,
   type SpeechKeyProvider,
+  type SpeechLanguage,
   type SpeechModelId,
   type SpeechModelStatus,
   type SpeechSettings,
   type SpeechVoice,
+  speechModelSupportsLocale,
   type VoiceLanguage,
   type VoiceModelId,
   type VoiceModelStatus,
@@ -26,12 +28,12 @@ import {
   type XaiSpeechVoice,
 } from "@openbot/contracts/ipc";
 import { TINYASR_DEFAULT_PACK_ID, tinyAsrPackForLanguage } from "@openbot/contracts/tinyasr-models";
+import { translateFor } from "@openbot/i18n";
 import { toast } from "@openbot/ui";
 import { currentText } from "@openbot/ui/text";
 import { createEffect, createStore } from "solid-js";
 import { desktopAnalytics } from "../../analytics";
 import { automaticWithoutPreferredLanguages, tinyAsrInstalled } from "../conversation/voice-languages";
-import { speechModelFindsLanguage } from "../speech/speech-model";
 import { readAloud, stopSpeech } from "../speech/speech-playback";
 import { changeSpeechSpeed, speechSpeed, updateSpeechSettings } from "../speech/speech-speed";
 import { voicePort } from "./voice-port";
@@ -576,11 +578,24 @@ export function createSettingsVoiceStore(active: () => boolean, hasLocalServer: 
       return;
     }
     const locale = currentText().locale();
+    const modelId = state.speech.settings?.modelId;
+    const serverSpeech = state.server?.routes.speech === true;
+    const unsupportedLocale = !serverSpeech && modelId !== undefined && !speechModelSupportsLocale(modelId, locale);
+    const language: SpeechLanguage | null = serverSpeech
+      ? isSpeechLanguage(locale)
+        ? locale
+        : "en"
+      : unsupportedLocale
+        ? "en"
+        : isSpeechLanguage(locale)
+          ? locale
+          : null;
+    const text = unsupportedLocale ? translateFor("en")("settings.voice.speech.sample") : sample;
     setState((draft) => {
       draft.speech.listening = true;
     });
     try {
-      await readAloud(sample, isSpeechLanguage(locale) ? locale : speechModelFindsLanguage() ? null : "en");
+      await readAloud(text, language);
     } catch (error) {
       fail(error, "settings.voice.speech.listenFailed");
     } finally {

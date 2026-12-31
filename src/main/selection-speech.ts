@@ -4,7 +4,6 @@ import {
   type GlobalShortcutStatus,
   IPC_ENDPOINTS,
   isLocalSpeechModelId,
-  isPokkaSpeechModelId,
   isSpeechLanguage,
   type LocalSpeechModelId,
   type SelectionPopupAction,
@@ -18,6 +17,7 @@ import {
   type SpeechAudio,
   type SpeechKeyProvider,
   type SpeechLanguage,
+  speechModelSupportsLanguage,
   VOICE_KEY_PROVIDER_NAMES,
 } from "@openbot/contracts/ipc";
 import { speechLanguageOf } from "@openbot/contracts/speech-language";
@@ -230,7 +230,7 @@ export class SelectionSpeech {
         return;
       }
       const localModelId = isLocalSpeechModelId(modelId) ? modelId : SPEECH_MODEL_ID;
-      if (request.language === null && !isPokkaSpeechModelId(localModelId))
+      if (!speechModelSupportsLanguage(localModelId, request.language))
         return yield* Effect.fail("unsupported" as const);
       if (request.preparedLocalModelId === localModelId) return;
       const status = yield* this.#options.speech
@@ -336,7 +336,7 @@ export class SelectionSpeech {
         .pipe(Effect.mapError((error) => cloudFailure(error.cause, model.provider)));
     }
     const localModelId = isLocalSpeechModelId(controls.modelId) ? controls.modelId : SPEECH_MODEL_ID;
-    if (language === null && !isPokkaSpeechModelId(localModelId)) return yield* Effect.fail("unsupported" as const);
+    if (!speechModelSupportsLanguage(localModelId, language)) return yield* Effect.fail("unsupported" as const);
     return yield* speech
       .speakLocal({ text, language, voice: controls.voice, selectionSpeed: controls.speed, modelId: localModelId })
       .pipe(Effect.mapError(() => "failed" as const));
