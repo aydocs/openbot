@@ -265,8 +265,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
   let followingReplies = 0;
   let sentHeard = "";
   let agentReplied = false;
-  let replyPart = "";
-  let replyPartAt = Number.NEGATIVE_INFINITY;
+  let ciaoStartedAt = Number.NEGATIVE_INFINITY;
   let waitingSend = 0;
   let sending = 0;
   const startedAt = performance.now();
@@ -1101,8 +1100,8 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
 
   function startSpeech(current: Turn): void {
     current.spoke = true;
-    const isReplyStart = performance.now() - replyPartAt <= REPLY_ECHO_MS;
-    current.overCiao = startsWithCiao(reading()?.part ?? (isReplyStart ? replyPart : ""));
+    const isCiaoStart = performance.now() - ciaoStartedAt <= REPLY_ECHO_MS;
+    current.overCiao = isCiaoStart || startsWithCiao(reading()?.part ?? "");
     if (!cloud && !ownServer) void deps.voice.prepareModel().catch(() => undefined);
     if (notifyUtterance) {
       current.utterance = { id: ++nextUtteranceId, ended: false };
@@ -1757,8 +1756,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       (part) => {
         if (part === null) return;
         if (sentHeard) agentReplied = true;
-        replyPart = part;
-        replyPartAt = performance.now();
+        if (startsWithCiao(part)) ciaoStartedAt = performance.now();
       },
     );
   function phase(): VoicePhase {

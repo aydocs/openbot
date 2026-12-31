@@ -604,6 +604,16 @@ const ciaoCases = {
   ),
   echo: ciaoEnds(...firstCiao, ciaoAnswer, "user starts over the reply", ["user", "Ciao"]),
   echoAfterShortReply: ciaoEnds(...firstCiao, ["assistant", "Ciao!"], 1_400, "user starts", ["user", "Ciao"]),
+  echoAfterNextReplyStarts: ciaoEnds(
+    ...firstCiao,
+    ["assistant", "Ciao!"],
+    800,
+    "reply starts",
+    ["assistant", "Hai due email.", false],
+    300,
+    "user starts over the reply",
+    ["user", "Ciao"],
+  ),
   echoAfterNotice: ciaoEnds(
     ...firstCiao,
     ["assistant", "Un momento."],
@@ -621,6 +631,7 @@ check(
     beforeLateWords: true,
     echo: false,
     echoAfterShortReply: false,
+    echoAfterNextReplyStarts: false,
     echoAfterNotice: false,
   }),
   ciaoCases,
@@ -2814,6 +2825,23 @@ const endedAfterReply = await afterGreeting((call) => {
   replyPart(call, "Ciao!");
   call.receive(turnComplete);
 });
+const echoOverNextReply = await afterGreeting(
+  (call) => {
+    call.receive(turnComplete);
+    advance(500);
+    endPlayback();
+    replyPart(call, "Hai due email.");
+    advance(300);
+    receiveAll(call, speechStarts, speechEnds, transcript("Ciao"), turnComplete);
+  },
+  heardAs("Ciao"),
+  "Ciao!",
+);
+check(
+  'the echo of a short "ciao" reply does not end the call when the next reply already plays (#46752)',
+  echoOverNextReply === 0,
+  echoOverNextReply,
+);
 const lateGoodbye = await afterGreeting((call) => {
   call.receive(turnComplete);
   endPlayback();

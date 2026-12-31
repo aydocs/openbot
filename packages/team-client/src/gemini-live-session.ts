@@ -296,7 +296,8 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
   let assistantLine = "";
   let userSpoke = false;
   let agentReplied = false;
-  let interruptedReply: SpokenReply | null = null;
+  let previousReply: SpokenReply = newReply();
+  let interruptedReplies: SpokenReply[] = [];
   let reply: SpokenReply = newReply();
   let replyDone = true;
   let overheard: SpokenReply | null = null;
@@ -476,12 +477,14 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
   function startReply(): void {
     if (!replyDone) return;
     replyDone = false;
+    previousReply = reply;
     reply = newReply();
   }
 
   function noteInterruptedReply(): void {
-    const isReplyStart = performance.now() - reply.startedAt <= REPLY_ECHO_MS;
-    interruptedReply = isReplyStart || audio.playing() || interruptedTurn ? reply : null;
+    const since = performance.now() - REPLY_ECHO_MS;
+    interruptedReplies = [previousReply, reply].filter(({ startedAt }) => startedAt >= since);
+    if (audio.playing() || interruptedTurn) interruptedReplies.push(reply);
   }
 
   function startLine(): void {
@@ -528,7 +531,7 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
   }
 
   function isGoodbye(said: string): boolean {
-    const mayHearCiao = interruptedReply !== null && startsWithCiao(interruptedReply.words);
+    const mayHearCiao = interruptedReplies.some(({ words }) => startsWithCiao(words));
     return voiceCallEnding(said, deps.agentName(), agentReplied && !mayHearCiao) !== null;
   }
 

@@ -1113,8 +1113,9 @@ export function startsWithCiao(reply: string): boolean {
 export function createCallReplies(): CallReplies {
   let agentLine = "";
   let agentLineOpen = false;
-  let interruptedLine = "";
+  let mayHearCiao = false;
   let replyStartedAt = Number.NEGATIVE_INFINITY;
+  let ciaoStartedAt = Number.NEGATIVE_INFINITY;
   let userSpoke = false;
   let userLineOpen = false;
   let agentSpoke = false;
@@ -1136,6 +1137,7 @@ export function createCallReplies(): CallReplies {
         agentLine = final || !agentLineOpen ? text : agentLine + text;
         agentLineOpen = true;
         agentSpoke = true;
+        if (startsWithCiao(agentLine)) ciaoStartedAt = replyStartedAt;
       }
       if (!final) return;
       agentLineOpen = false;
@@ -1146,10 +1148,10 @@ export function createCallReplies(): CallReplies {
       replyStartedAt = performance.now();
     },
     userStarts(overReply) {
-      const mayHearReply = overReply || performance.now() - replyStartedAt <= REPLY_ECHO_MS;
-      interruptedLine = mayHearReply ? agentLine : "";
+      const isCiaoStart = performance.now() - ciaoStartedAt <= REPLY_ECHO_MS;
+      mayHearCiao = isCiaoStart || (overReply && startsWithCiao(agentLine));
     },
-    repliedBeforeUser: () => repliedBefore && !startsWithCiao(interruptedLine),
+    repliedBeforeUser: () => repliedBefore && !mayHearCiao,
   };
 }
 
