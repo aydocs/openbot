@@ -379,7 +379,7 @@ function createController({
   let held = false;
   let betweenUpdates = false;
   let resumesReading = false;
-  let unreadText = "";
+  let readBefore = "";
   let heardPart: string | null = null;
   let readIds: string[] = [];
   let speakerId: string | null = null;
@@ -458,9 +458,16 @@ function createController({
     return readIds.map((id) => readTexts.get(id) ?? "").join("\n\n");
   }
 
-  function textFromHeardPart(): string {
-    const text = speechTextFromMarkdown(replyText());
-    return text.slice(Math.max(0, text.indexOf(heardPart ?? "")));
+  function closeReading(): void {
+    if (heardPart !== null) {
+      const text = speechTextFromMarkdown(replyText());
+      readBefore = text.slice(0, Math.max(readBefore.length, text.indexOf(heardPart, readBefore.length)));
+    }
+    reading?.stop();
+    reading = null;
+    heardPart = null;
+    resumesReading = false;
+    if (held) setHeld(false);
   }
 
   function resumeReply(): void {
@@ -700,7 +707,7 @@ function createController({
     heardPart = null;
     if (held) setHeld(false);
     resumesReading = false;
-    unreadText = "";
+    readBefore = "";
     readIds = [];
     readTexts.clear();
     spokenText = "";
@@ -853,16 +860,15 @@ function createController({
         onError: (failure: ReplyVoiceFailure, reason: string | null) => {
           if (own !== generation || !open) return;
           if (held) {
-            const unread = resumesReading && !pending ? textFromHeardPart() : "";
-            stopSpeaking();
-            unreadText = unread;
+            if (resumesReading) closeReading();
+            else stopSpeaking();
             return;
           }
           listen();
           update({ error: replyVoiceFailureText(failure, reason) });
         },
       };
-      reading = streamReply(handlers, undefined, undefined, true);
+      reading = streamReply(handlers, undefined, undefined, true, readBefore);
     }
     return reading;
   }
@@ -1105,9 +1111,7 @@ function createController({
     if (pending) forgetGrace(pending);
     if (held) return;
     if (phase !== "speaking" || heardPart === null) {
-      const unread = pending ? "" : replyText();
-      stopUnheardAnswer();
-      unreadText = unread;
+      closeReading();
       return;
     }
     holdReply();
@@ -1115,14 +1119,8 @@ function createController({
   }
 
   function continueReply(): void {
-    if (unreadText) {
-      spokenText = unreadText;
-      unreadText = "";
-      setPhase("thinking");
-      openReading().update(spokenText, true);
-      return;
-    }
-    if (!pending && !resumesReading) {
+    const text = replyText();
+    if (!pending && !text) {
       listen();
       return;
     }
@@ -1134,6 +1132,11 @@ function createController({
       continuePlayback();
     } else setPhase("thinking");
     resumesReading = false;
+    if (!reading && text) {
+      const lastId = readIds.at(-1);
+      const settled = lastId !== undefined && readUpdates?.ids.has(lastId) === true;
+      openReading().update(text, !pending || answerComplete, settled);
+    }
     followReply();
     if (reading?.caughtUp()) waitForNextUpdate();
   }

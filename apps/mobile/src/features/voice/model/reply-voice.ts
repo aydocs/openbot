@@ -206,6 +206,7 @@ export function streamReply(
   choice?: ReplyVoiceChoice,
   knownLanguage?: SpeechLanguage,
   opensEarly = false,
+  readBefore = "",
 ): ReplyReading {
   const native = speechNative;
   const reading = ++nextReading;
@@ -214,7 +215,7 @@ export function streamReply(
   let started = false;
   let complete = false;
   let markdownSoFar = "";
-  const feed = createSpeechFeed(SPEECH_LIMITS.maximumTextLength, opensEarly);
+  const feed = createSpeechFeed(SPEECH_LIMITS.maximumTextLength, opensEarly, readBefore);
   const parts: string[] = [];
   const lengths = new Map<number, number>();
   let settledMarkdown = "";

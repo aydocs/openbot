@@ -106,10 +106,10 @@ export interface SpeechFeed {
   next(length: number, hurried: boolean): string | null;
 }
 
-export function createSpeechFeed(maximumLength: number, opensEarly: boolean): SpeechFeed {
+export function createSpeechFeed(maximumLength: number, opensEarly: boolean, readBefore = ""): SpeechFeed {
   const limit = Math.min(PART_LIMIT, maximumLength);
-  let text = "";
-  let start = 0;
+  let text = readBefore;
+  let start = readBefore.length;
   let opened = false;
   let finished = false;
   let wholeSentence = false;
