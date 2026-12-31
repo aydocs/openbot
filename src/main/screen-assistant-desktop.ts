@@ -149,6 +149,7 @@ const startOrSearch = /^(?:searchhost|searchapp|searchui|startmenuexperiencehost
 const isStartOrSearch = ({ appName }: Pick<AssistantTarget, "appName">) => startOrSearch.test(programName(appName));
 const sendsKeys = (action: AssistantAction) =>
   action.kind === "type" || (action.kind === "key" && action.name !== "escape");
+const pressesPointer = ({ kind }: AssistantAction) => kind === "click" || kind === "drag";
 const WINDOW_RETURN_MS = 3_000;
 const WINDOW_RETURN_POLL_MS = 100;
 const WINDOW_RAISE_MS = 1_000;
@@ -459,12 +460,10 @@ export class ScreenAssistantDesktop {
 
   keysNeedWindow(target: AssistantTarget | null, actions: readonly AssistantAction[]): boolean {
     if (!this.#afterTaskbar || !target || !actions.some(sendsKeys)) return false;
-    if (isStartOrSearch(target)) return true;
-    const first = actions.find((action) => action.kind !== "wait");
+    if (isStartOrSearch(target)) return this.containsPoints(actions, target);
+    const first = actions.find((action) => pressesPointer(action) || sendsKeys(action));
     return (
-      !!first &&
-      !pointsOf(first).length &&
-      (this.isWindowsDesktop(target) || target.windowId === this.#afterTaskbar.above)
+      !!first && sendsKeys(first) && (this.isWindowsDesktop(target) || target.windowId === this.#afterTaskbar.above)
     );
   }
 
@@ -1157,7 +1156,21 @@ export class ScreenAssistantDesktop {
     return { target, width };
   }).bind(this);
 
-  readonly perform = Effect.fn("ScreenAssistant.perform")(function* (
+  perform(...input: Parameters<ScreenAssistantDesktop["performAction"]>) {
+    const [action, target] = input;
+    return this.performAction(...input).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          const pressed =
+            pressesPointer(action) && target && !isStartOrSearch(target) && !this.isWindowsDesktop(target);
+          if (pressed || action.kind === "launch" || action.kind === "focus" || action.kind === "open")
+            this.#afterTaskbar = null;
+        }),
+      ),
+    );
+  }
+
+  private readonly performAction = Effect.fn("ScreenAssistant.perform")(function* (
     this: ScreenAssistantDesktop,
     action: AssistantAction,
     expected: AssistantTarget | null,
@@ -1188,10 +1201,7 @@ export class ScreenAssistantDesktop {
     this.#scrollSize = null;
     if (action.kind === "wait") return yield* Effect.sleep(action.ms);
     if (action.kind === "inspect" || action.kind === "readPage" || action.kind === "display") return;
-    if (action.kind === "launch" || action.kind === "focus" || action.kind === "open") {
-      this.#desktopFocus = null;
-      this.#afterTaskbar = null;
-    }
+    if (action.kind === "launch" || action.kind === "focus" || action.kind === "open") this.#desktopFocus = null;
     if (action.kind === "launch" || action.kind === "focus")
       return yield* this.#activate(action.app, action.kind === "launch");
     if (action.kind === "open") {
@@ -1232,7 +1242,6 @@ export class ScreenAssistantDesktop {
     const target = { pid, window_id: windowId };
     if ((action.kind === "click" || action.kind === "drag") && this.isWindowsDesktop(current))
       return yield* this.#desktopInput(current, action);
-    if (pointsOf(action).length && !isStartOrSearch(current)) this.#afterTaskbar = null;
     if (button && action.kind === "click" && plainClick(action)) {
       const press = this.checkButton(current, button).pipe(
         Effect.flatMap((verified) =>

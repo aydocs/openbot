@@ -1301,6 +1301,60 @@ async function checkWindowsDesktop() {
     );
     if (opened === search) assert.match(requests.at(-1) ?? "", /does not type in Start or Search/u);
   }
+  const press = { ...actions("Open it", click(500, 630)), mode: "continue" };
+  const type = { kind: "type", text: "Milk" };
+  const scroll = { kind: "scroll", x: 600, y: 200, direction: "down", amount: 3 };
+  for (const { steps, opened, sent } of [
+    {
+      opened: true,
+      steps: [actions("Write in Notes", click(600, 200), type)],
+      sent: [
+        ["click", "desktop"],
+        ["bring_to_front", 42],
+        ["click", 42],
+        ["type_text", 42],
+      ],
+    },
+    {
+      opened: true,
+      steps: [
+        { ...actions("Focus Paint", { kind: "focus", app: "Paint" }), mode: "continue" },
+        actions("Write", type),
+        reply("Where?"),
+      ],
+      sent: [["click", "desktop"]],
+    },
+    {
+      opened: false,
+      steps: [
+        { ...actions("Scroll and write", scroll, type), mode: "continue" },
+        { ...actions("Scroll", scroll), mode: "continue" },
+        actions("Write", type),
+        reply("Where?"),
+      ],
+      sent: [
+        ["click", "desktop"],
+        ["scroll", 42],
+      ],
+    },
+  ]) {
+    shellWindows = [notes, wallpaper];
+    const windows = () => {
+      const last = received.at(-1);
+      if (last?.args.scope === "desktop" && opened) shellWindows = [notes, wallpaper, search];
+      else if (last?.args.window_id === 42) shellWindows = [notes, wallpaper];
+    };
+    events.on("action", windows);
+    start = received.length;
+    assert.equal((await turn("Write it down.", press, ...steps)).error, null);
+    events.off("action", windows);
+    assert.deepEqual(
+      inputs(start)
+        .map(([name, window]) => [name, window])
+        .filter(([, window]) => window !== 500),
+      sent,
+    );
+  }
   events.off("action", visible);
   checked("After a click on Start or Search, no text goes to the app behind it. A new app window gets the text.");
 
