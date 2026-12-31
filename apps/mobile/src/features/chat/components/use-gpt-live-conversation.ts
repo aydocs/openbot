@@ -232,11 +232,12 @@ function createController({
 
   function trackSpokenWords(id: string): SpokenWords {
     const { serverId, chat, keepWords } = input();
+    const replies = callReplies;
     return createSpokenWords({
       chat,
       sessionId: id,
       agentName: () => input().agentName,
-      agentReplied: () => callReplies.repliedBeforeUser(),
+      agentReplied: () => replies.repliedBeforeUser(),
       listen: (listener) =>
         subscribeLiveVoiceEvents((from, event) => {
           if (from === serverId) listener(event);
