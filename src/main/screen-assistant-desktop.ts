@@ -551,14 +551,15 @@ export class ScreenAssistantDesktop {
     if (above === null) return desktop;
     const [input, ...others] = actions.filter((action) => pointsOf(action).length);
     const first = actions.find((action) => action.kind !== "wait");
+    const taskbar = !points.every((at) => this.#inWorkArea(at));
     if (
       others.length ||
       (input?.kind !== "click" && input?.kind !== "drag") ||
-      (first !== input && target?.windowId !== desktop.windowId)
+      (first !== input && target?.windowId !== desktop.windowId) ||
+      (taskbar && actions.some((action) => action !== input && action.kind !== "wait"))
     )
       return "blocked" as const;
     if (input.kind === "drag" || this.#desktopFocus?.above !== above) yield* this.#focusWindowsDesktop(desktop);
-    const taskbar = !points.every((at) => this.#inWorkArea(at));
     this.#desktopFocus = { windowId: desktop.windowId, above, active: true, taskbar };
     return desktop;
   }).bind(this);

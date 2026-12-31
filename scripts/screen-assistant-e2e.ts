@@ -1201,6 +1201,7 @@ async function checkWindowsDesktop() {
 
   for (const [plan, reason] of [
     [[icon, click(600, 200)], /in a step of its own/u],
+    [[click(500, 630), { kind: "type", text: "Milk" }, { kind: "key", name: "return" }], /in a step of its own/u],
     [[{ kind: "drag", x: 100, y: 100, x2: 600, y2: 200 }], /in a step of its own/u],
   ] as const) {
     start = received.length;
@@ -1229,8 +1230,9 @@ async function checkWindowsDesktop() {
   checked("Glide sends nothing to a covered place, to a place that changed, or for a step that mixes windows.");
 
   shellWindows = [notes, wallpaper];
+  await turn("Open the folder.", actions("Open the folder", icon));
   start = received.length;
-  await turn("Only this app.");
+  assert.match((await turn("Only this app.")).reply?.text ?? "", /notes/iu);
   await turn("Open the folder.", actions("Open the folder", icon));
   assert.deepEqual(
     inputs(start).map(([name, window]) => [name, window]),

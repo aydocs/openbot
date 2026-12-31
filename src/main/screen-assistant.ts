@@ -1314,6 +1314,7 @@ export class ScreenAssistant {
   }
 
   readonly #lockCurrentApp = Effect.fn("ScreenAssistant.lockCurrentApp")(function* (this: ScreenAssistant) {
+    this.#options.desktop.leaveWindowsDesktop();
     const target = yield* this.#front(false);
     if (!target) return yield* Effect.fail(windowChanged());
     this.#forgetApproval();
@@ -1687,11 +1688,12 @@ export class ScreenAssistant {
 
   readonly #planFitsWindow = Effect.fn("ScreenAssistant.planFitsWindow")(function* (
     this: ScreenAssistant,
-    { actions = [], edits }: AssistantPlan,
+    plan: AssistantPlan,
     window: AssistantTarget,
     seen: ScreenTiles,
   ) {
     const { desktop } = this.#options;
+    const { actions = [], edits } = plan;
     const first = actions.find((action) => action.kind !== "wait");
     if (
       !first ||
@@ -1700,12 +1702,12 @@ export class ScreenAssistant {
       !desktop.containsPoints(actions, window)
     )
       return false;
-    return yield* this.#looksSame({ actions, edits }, window, seen);
+    return yield* this.#looksSame(plan, window, seen);
   });
 
   readonly #looksSame = Effect.fn("ScreenAssistant.looksSame")(function* (
     this: ScreenAssistant,
-    { actions = [], edits }: Pick<AssistantPlan, "actions" | "edits">,
+    { actions = [], edits }: AssistantPlan,
     window: AssistantTarget,
     seen: ScreenTiles,
   ) {
