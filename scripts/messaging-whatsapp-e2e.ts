@@ -1350,7 +1350,14 @@ async function run() {
         }
         assert.ok(late.includes(teammatePost(oldQuestion)), "A reply after 8 days lost the teammate's question.");
         assert.equal(late.includes(saysToolApproval), false, "A contact's chat asks the agent to name an approval.");
-        assert.ok(late.includes("never mention the approval in this chat"), "A contact's chat lost the approval rule.");
+        for (const rule of [
+          "When an answer or an action waits for the OpenBot user's approval",
+          "reply only NO_REPLY, unless your instructions say what to answer",
+          "never mention the approval or a note about it",
+          "Other answers still go out",
+        ])
+          assert.ok(late.includes(rule), `A contact's first turn lost the approval rule: ${rule}`);
+        assert.equal(ownChat.includes("never mention the approval"), false, "The owner's own chat got the quiet rule.");
         const updatedJid = `${UPDATED_LEAD}@s.whatsapp.net`;
         const askedBefore = "Is this number still yours?";
         await postAs(agents, sales.id, `+${UPDATED_LEAD}`, askedBefore);

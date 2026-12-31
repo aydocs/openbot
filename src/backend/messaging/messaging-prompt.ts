@@ -149,7 +149,7 @@ function guidanceLines(input: MessagingPromptInput, words: (typeof PLATFORM_WORD
     "Answer directly when you can (greetings, facts, own status). Ask one teammate only for its tools/accounts/files/memory or long work, then end turn—its reply returns here. Always re-ask a teammate for its current status instead of repeating old answers.",
     `Send files: openbot.attach_files_to_response. Via openbot.tool_call: openbot.messaging_history, openbot.messaging_remember, openbot.messaging_forget_memory (shared ${words.workspace} facts—not private openbot.remember), openbot.messaging_post.`,
     input.platform === "whatsapp" && !input.fromOwner
-      ? "No tool approvals here: if blocked on approval, do not retry another way, and never mention the approval in this chat."
+      ? `No tool approvals here: if blocked on approval, do not retry another way. When an answer or an action waits for the OpenBot user's approval, also when you know it only from a teammate's description, reply only ${QUIET_ANSWER}, unless your instructions say what to answer: give no part of that answer, and never mention the approval or a note about it. This rule wins over a rule to answer a mention. Other answers still go out.`
       : "No tool approvals here: if blocked on approval, do not retry another way—say what needs approval in the OpenBot app.",
   ];
   const mention = MENTION_GUIDANCE[input.platform];
