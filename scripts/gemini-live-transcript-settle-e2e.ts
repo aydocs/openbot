@@ -509,7 +509,13 @@ const endingPhrases = [
   "Do widzenia",
   "Dobra, na razie",
   "Пока!",
+  "Listo, chao.",
+  "Dale, chao",
+  "Pues chao",
+  "Muchas gracias, ciao.",
+  "Listo, ciao",
 ];
+const ciaoPhrases = ["Ciao", "Ciao!", `Ciao ${agent.name}`];
 const otherPhrases = [
   "Thanks",
   "Thanks for the help.",
@@ -526,17 +532,31 @@ const otherPhrases = [
   "Nie, na razie nie",
   "Нет, пока нет",
   "好的，先这样吧",
+  "Listo",
+  "Dale, gracias",
+  "Pues",
+  "Ciao, come stai?",
+  "Listo, dile chao a Tom",
   "",
 ];
 check(
   "a clear goodbye ends the call",
-  endingPhrases.every((phrase) => voiceCallEnding(phrase, agent.name) !== null),
-  endingPhrases.filter((phrase) => !voiceCallEnding(phrase, agent.name)),
+  endingPhrases.every((phrase) => voiceCallEnding(phrase, agent.name, false) !== null),
+  endingPhrases.filter((phrase) => !voiceCallEnding(phrase, agent.name, false)),
 );
 check(
   "thanks alone and a request with a goodbye word do not end the call",
-  otherPhrases.every((phrase) => voiceCallEnding(phrase, agent.name) === null),
-  otherPhrases.filter((phrase) => voiceCallEnding(phrase, agent.name)),
+  otherPhrases.every((phrase) => voiceCallEnding(phrase, agent.name, true) === null),
+  otherPhrases.filter((phrase) => voiceCallEnding(phrase, agent.name, true)),
+);
+
+check(
+  '"ciao" alone is a goodbye only after a reply (#46752)',
+  ciaoPhrases.every(
+    (phrase) =>
+      voiceCallEnding(phrase, agent.name, false) === null && voiceCallEnding(phrase, agent.name, true) !== null,
+  ),
+  ciaoPhrases,
 );
 
 const goodbyeSocket = await startCall();
@@ -2625,6 +2645,36 @@ check(
   "the user can still interrupt with a short or changed part of the reply, and can answer with its words when it is over (#46673)",
   Object.entries(ownRequests).every(([text, sent]) => sent === text) && answersTheVoice.sent === chosen,
   { ownRequests, answersTheVoice },
+);
+
+track.enabled = true;
+const ciaoSocket = await startCall();
+const endingsBeforeCiao = endings;
+const asksBeforeCiao = asks.length;
+const says = (text: string) => ciaoSocket.receive({ serverContent: { outputTranscription: { text } } });
+says("Ciao, I am Ada.");
+ciaoSocket.receive(turnComplete);
+ciaoSocket.receive(transcript("Ciao"));
+says("Ciao!");
+ciaoSocket.receive(toolCall("call-ciao", "Ciao"));
+advance(2_000);
+ciaoSocket.receive(turnComplete);
+advance(10_000);
+check(
+  '"ciao" as the first words of the user goes to the agent and keeps the call open (#46752)',
+  endings === endingsBeforeCiao && track.enabled && asks.length === asksBeforeCiao + 1,
+  { endings: endings - endingsBeforeCiao, asks: asks.slice(asksBeforeCiao), microphone: track.enabled },
+);
+ciaoSocket.receive(transcript("Ciao"));
+says("Ciao!");
+ciaoSocket.receive(turnComplete);
+const microphoneAfterCiao = track.enabled;
+advance(10_000);
+await Bun.sleep(0);
+check(
+  '"ciao" after a reply ends the call and is not sent to the agent (#46752)',
+  endings === endingsBeforeCiao + 1 && !microphoneAfterCiao && asks.length === asksBeforeCiao + 1,
+  { endings: endings - endingsBeforeCiao, asks: asks.slice(asksBeforeCiao), microphone: microphoneAfterCiao },
 );
 
 await mkdir(OUT, { recursive: true });

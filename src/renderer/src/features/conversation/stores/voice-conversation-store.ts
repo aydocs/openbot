@@ -256,6 +256,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
   let reopenedAfterSilence = false;
   let followingReplies = 0;
   let sentHeard = "";
+  let agentReplied = false;
   let waitingSend = 0;
   let sending = 0;
   const startedAt = performance.now();
@@ -393,6 +394,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
 
   function replyStarted(agent: SpeechAgent): void {
     if (!isTarget(agent)) return;
+    if (sentHeard) agentReplied = true;
     if (held) {
       if (heldReplyEnded) heldReplyEnded = false;
       else followingReplies += 1;
@@ -1365,7 +1367,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       if (!quick && !disposed && own === generation) resumeListening();
       return;
     }
-    const ending = voiceCallEnding(text, deps.agentName());
+    const ending = voiceCallEnding(text, deps.agentName(), agentReplied);
     if (current.interrupted && !ending) {
       deps.keepWords(text);
       if (disposed) keptAfterEnd = true;
@@ -1456,7 +1458,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
         new Blob(current.chunks, { type: current.recorder.mimeType }),
         current.openMicrophone,
       );
-      if (WORD.test(text) && !voiceCallEnding(text, deps.agentName())) deps.keepWords(text);
+      if (WORD.test(text) && !voiceCallEnding(text, deps.agentName(), agentReplied)) deps.keepWords(text);
     } catch (error) {
       deps.showFailure(voiceTranscriptionError(error));
     }

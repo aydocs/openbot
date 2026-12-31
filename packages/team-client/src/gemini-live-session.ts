@@ -292,6 +292,8 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
   let heard: GeminiLiveLine[] = [];
   let userLine = "";
   let assistantLine = "";
+  let userSpoke = false;
+  let agentReplied = false;
   let reply: SpokenReply = newReply();
   let replyDone = true;
   let overheard: SpokenReply | null = null;
@@ -488,6 +490,8 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
     dropEcho();
     const said = userLine.trim();
     if (said && !wasSent(said)) unsentWords.push(said);
+    if (said) userSpoke = true;
+    if (userSpoke && assistantLine.trim()) agentReplied = true;
     heard.push(...heardLines("user", userLine), ...heardLines("assistant", assistantLine));
     userLine = "";
     assistantLine = "";
@@ -509,17 +513,17 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
   function endOrSendSettled(): void {
     const pending = settling;
     if (!pending) return;
-    const said = userLine.trim() || pending.request;
+    const goodbye = isGoodbye(userLine.trim() || pending.request);
     void sendSettled();
-    endWhenAsked(said);
+    if (goodbye) endCall();
   }
 
   function isGoodbye(said: string): boolean {
-    return voiceCallEnding(said, deps.agentName()) !== null;
+    return voiceCallEnding(said, deps.agentName(), agentReplied) !== null;
   }
 
-  function endWhenAsked(said: string): void {
-    if (disposed || failed || ending || !isGoodbye(said)) return;
+  function endCall(): void {
+    if (disposed || failed || ending) return;
     ending = waitForGoodbye(deps.end, step === "speaking");
     updateMicrophone();
     if (ready) send({ realtimeInput: { audioStreamEnd: true } });
@@ -832,7 +836,7 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
     }
     if (content.turnComplete === true) {
       if (!settling && !interruptedTurn) {
-        endWhenAsked(userLine);
+        if (isGoodbye(userLine)) endCall();
         if (!(hearing && mayBeEcho())) flushLines();
       }
       replyDone = true;
