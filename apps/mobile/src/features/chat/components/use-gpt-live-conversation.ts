@@ -354,6 +354,7 @@ function createController({
     if (!turn || !open || exiting) return;
     if (turn.step === "user-started") {
       if (ending) return;
+      callReplies.userStarts(phase === "speaking");
       silenceNextReply = false;
       if (silencedTurn === null) setReplyAudible(true);
       heard = "";

@@ -21,6 +21,7 @@ export interface GoodbyeWait {
 
 export interface CallReplies {
   hear(role: "user" | "assistant", text: string, final: boolean): void;
+  userStarts(overReply: boolean): void;
   repliedBeforeUser(): boolean;
 }
 
@@ -28,7 +29,6 @@ export const GOODBYE_LIMIT_MS = 8_000;
 const GOODBYE_START_MS = 3_000;
 const GOODBYE_TAIL_MS = 600;
 const ENDING_LENGTH_LIMIT = 120;
-const REPLY_ECHO_MS = 2_000;
 
 const SHARED_ENDINGS = ["bye", "bye bye", "goodbye"];
 const SHARED_APPROVALS = ["ok", "okay"];
@@ -1110,10 +1110,8 @@ export function startsWithCiao(reply: string): boolean {
 
 export function createCallReplies(): CallReplies {
   let agentLine = "";
-  let agentLineAt = Number.NEGATIVE_INFINITY;
   let agentLineOpen = false;
-  let answersUserLine = false;
-  let heardUserLine = false;
+  let interruptedLine = "";
   let userSpoke = false;
   let userLineOpen = false;
   let agentSpoke = false;
@@ -1124,10 +1122,7 @@ export function createCallReplies(): CallReplies {
       const hasWords = text.trim() !== "";
       if (role === "user") {
         if (hasWords && !userLineOpen) {
-          const overReply = agentLineOpen || performance.now() - agentLineAt <= REPLY_ECHO_MS;
-          repliedBefore = replied && !(overReply && answersUserLine && startsWithCiao(agentLine));
-          if (agentLineOpen && !answersUserLine) answersUserLine = true;
-          else heardUserLine = true;
+          repliedBefore = replied;
           userSpoke = true;
           userLineOpen = true;
         }
@@ -1135,11 +1130,6 @@ export function createCallReplies(): CallReplies {
         return;
       }
       if (hasWords) {
-        if (!agentLineOpen) {
-          agentLineAt = performance.now();
-          answersUserLine = heardUserLine;
-          heardUserLine = false;
-        }
         agentLine = final || !agentLineOpen ? text : agentLine + text;
         agentLineOpen = true;
         agentSpoke = true;
@@ -1149,7 +1139,10 @@ export function createCallReplies(): CallReplies {
       if (agentSpoke && userSpoke) replied = true;
       agentSpoke = false;
     },
-    repliedBeforeUser: () => repliedBefore,
+    userStarts(overReply) {
+      interruptedLine = overReply ? agentLine : "";
+    },
+    repliedBeforeUser: () => repliedBefore && !startsWithCiao(interruptedLine),
   };
 }
 

@@ -296,8 +296,6 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
   let userSpoke = false;
   let agentReplied = false;
   let interruptedReply: SpokenReply | null = null;
-  let answersUserLine = false;
-  let heardUserLine = false;
   let reply: SpokenReply = newReply();
   let replyDone = true;
   let overheard: SpokenReply | null = null;
@@ -478,8 +476,6 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
     if (!replyDone) return;
     replyDone = false;
     reply = newReply();
-    answersUserLine = heardUserLine;
-    heardUserLine = false;
   }
 
   function noteInterruptedReply(): void {
@@ -821,14 +817,7 @@ export function createGeminiLiveSession(deps: GeminiLiveSessionDeps) {
     if (heardText) {
       if (!settling && assistantLine.trim() && !mayBeEcho()) flushLines();
       unheardSince = Number.NEGATIVE_INFINITY;
-      if (!userLine.trim()) {
-        if (!reportsSpeech) {
-          noteInterruptedReply();
-          if (!answersUserLine) interruptedReply = null;
-        }
-        if (replyDone || answersUserLine) heardUserLine = true;
-        else answersUserLine = true;
-      }
+      if (!reportsSpeech && !userLine.trim()) noteInterruptedReply();
       userLine += heardText;
       if (!hearing) transcriptDue = false;
       hearSpeech(heardText);

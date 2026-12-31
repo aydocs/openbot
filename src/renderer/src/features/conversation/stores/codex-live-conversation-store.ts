@@ -227,6 +227,7 @@ export function createCodexLiveConversation(
     const turn = event.turn;
     if (typeof turn !== "object" || turn === null || !("id" in turn) || !("role" in turn)) return;
     if (event.type === "turn.created" && turn.role === "user") {
+      callReplies.userStarts(step === "speaking");
       silenceNextReply = false;
       holding = false;
       if (silencedTurn === null) reply.muted = false;

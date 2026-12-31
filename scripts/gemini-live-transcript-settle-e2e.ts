@@ -21,7 +21,7 @@ import {
 import { stopLiveCall } from "@openbot/contracts/live-voice-stop";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { LIVE_VOICE_ROUTES } from "@openbot/contracts/team-protocol/live-voice-v1";
-import { voiceCallEnding } from "@openbot/contracts/voice-call-ending";
+import { createCallReplies, voiceCallEnding } from "@openbot/contracts/voice-call-ending";
 import type { TeamApiRequest } from "@openbot/team-client/team-api-requests";
 import { plugin } from "bun";
 import { Effect } from "effect";
@@ -557,6 +557,43 @@ check(
       voiceCallEnding(phrase, agent.name, false) === null && voiceCallEnding(phrase, agent.name, true) !== null,
   ),
   ciaoPhrases,
+);
+
+type CallEvent = readonly ["user" | "assistant", string, boolean?] | "user starts" | "user starts over the reply";
+function ciaoEnds(...events: CallEvent[]): boolean {
+  const replies = createCallReplies();
+  for (const event of events)
+    if (typeof event === "string") replies.userStarts(event !== "user starts");
+    else replies.hear(event[0], event[1], event[2] ?? true);
+  return voiceCallEnding("Ciao", agent.name, replies.repliedBeforeUser()) !== null;
+}
+const firstCiao: CallEvent[] = ["user starts", ["user", "Ciao"]];
+const ciaoAnswer: CallEvent = ["assistant", "Ciao! Come posso aiutarti?"];
+const ciaoCases = {
+  first: ciaoEnds(...firstCiao),
+  afterReply: ciaoEnds(...firstCiao, ciaoAnswer, "user starts", ["user", "Ciao"]),
+  overOtherReply: ciaoEnds(...firstCiao, ["assistant", "Dimmi pure."], "user starts over the reply", ["user", "Ciao"]),
+  beforeLateWords: ciaoEnds(...firstCiao, ciaoAnswer, "user starts", ["assistant", "Ciao!", false], ["user", "Ciao"]),
+  echo: ciaoEnds(...firstCiao, ciaoAnswer, "user starts over the reply", ["user", "Ciao"]),
+  echoAfterNotice: ciaoEnds(
+    ...firstCiao,
+    ["assistant", "Un momento."],
+    ["assistant", "Ciao! Come", false],
+    "user starts over the reply",
+    ["user", "Ciao"],
+  ),
+};
+check(
+  '"ciao" in a GPT live call ends it after a reply, also when the words come late, but not as an echo of the reply (#46752)',
+  isDeepStrictEqual(ciaoCases, {
+    first: false,
+    afterReply: true,
+    overOtherReply: true,
+    beforeLateWords: true,
+    echo: false,
+    echoAfterNotice: false,
+  }),
+  ciaoCases,
 );
 
 const goodbyeSocket = await startCall();
@@ -2726,14 +2763,13 @@ const endedAfterReply = await afterGreeting((call) => {
   replyPart(call, "Ciao!");
   call.receive(turnComplete);
 });
-const lateGoodbye = await afterGreeting(
-  (call) => {
-    call.receive(turnComplete);
-    replyPart(call, "Ciao!");
-    receiveAll(call, transcript("Ciao"), turnComplete);
-  },
-  [transcript("Buongiorno")],
-);
+const lateGoodbye = await afterGreeting((call) => {
+  call.receive(turnComplete);
+  conversation?.interrupt();
+  receiveAll(call, speechStarts, speechEnds);
+  replyPart(call, "Ciao!");
+  receiveAll(call, transcript("Ciao"), turnComplete);
+});
 check('"ciao" that arrives after its answer starts ends the call (#46752)', lateGoodbye === 1, lateGoodbye);
 check('"ciao" from the user after such a reply is over ends the call (#46752)', endedAfterReply === 1, endedAfterReply);
 
