@@ -394,7 +394,6 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
 
   function replyStarted(agent: SpeechAgent): void {
     if (!isTarget(agent)) return;
-    if (sentHeard) agentReplied = true;
     if (held) {
       if (heldReplyEnded) heldReplyEnded = false;
       else followingReplies += 1;
@@ -1735,6 +1734,16 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     const current = speechReading();
     return current?.serverId === deps.serverId && current.agentId === deps.agentId ? current : null;
   };
+  if (!deps.screenCommand)
+    createEffect(
+      () => {
+        const reply = reading();
+        return reply !== null && !reply.paused && reply.elapsed > 0;
+      },
+      (replying) => {
+        if (replying && sentHeard) agentReplied = true;
+      },
+    );
   function phase(): VoicePhase {
     if (state.offline) return "offline";
     if (state.phase === "starting" || state.phase === "listening") return state.phase;
