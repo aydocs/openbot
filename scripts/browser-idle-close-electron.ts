@@ -52,6 +52,22 @@ const LEAVING_PAGE = `<!doctype html><meta charset="utf-8"><title>leaving</title
     while (performance.now() < until);
   });
 </script>`;
+const SAVE_PAGE = `<!doctype html><meta charset="utf-8"><title>save</title>
+<main><label>Note <textarea id="note"></textarea></label><button id="save" type="button">Save</button>
+<div role="toolbar"><button id="bold" type="button">Bold</button></div><p id="status"></p></main><script>
+  const mode = new URLSearchParams(location.search).get("mode");
+  const paths = { failed: "/save-failed", other: "http://localhost:" + location.port + "/save" };
+  const save = async () => {
+    const text = mode === "event" ? "click" : note.value;
+    const fields = new FormData();
+    fields.append("text", text);
+    const bodies = { form: new URLSearchParams({ text }), multipart: fields };
+    await fetch(paths[mode] ?? "/save", { method: "POST", mode: "no-cors", body: bodies[mode] ?? JSON.stringify({ text }) }).catch(() => undefined);
+    document.getElementById("status").textContent = "Request finished";
+  };
+  document.getElementById("save").onclick = save;
+  document.getElementById("bold").onclick = save;
+</script>`;
 const PAGES: Record<string, string> = {
   "/launch": LAUNCH_PAGE,
   "/framed": FRAMED_PAGE,
@@ -70,7 +86,17 @@ const server = createServer((request, response) => {
     uploads += 1;
     return;
   }
+  if (request.url?.startsWith("/save") && request.method === "POST") {
+    request.resume();
+    response.statusCode = request.url === "/save-failed" ? 500 : 200;
+    response.end();
+    return;
+  }
   response.setHeader("Content-Type", "text/html; charset=utf-8");
+  if (request.url?.startsWith("/note?")) {
+    response.end(SAVE_PAGE);
+    return;
+  }
   response.end(PAGES[request.url ?? ""] ?? PAGE);
 });
 
@@ -167,6 +193,48 @@ async function main(): Promise<void> {
     running.delete(OTHER_THREAD_ID);
     await waitForClosed(host, sharedAgentTab, "A tab stayed open after the chats of its agent stopped.");
     recordCases("tab-closes-after-agent-chats-stop");
+
+    phase("saved-text-lets-tab-close");
+    running.add(THREAD_ID);
+    const note = { kind: "css", selector: "#note" };
+    const saveNote = async (mode: string, button = "#save", again = false) => {
+      const url = `${origin}/note?mode=${mode}`;
+      const tabId = await agentOpen(host, THREAD_ID, url);
+      const steps: [string, DynamicToolCallParams["arguments"]][] = [
+        ["type", { tabId, target: note, text: 'Call "Zoë" back\nMonday & pay 5€' }],
+        ["click", { tabId, target: { kind: "css", selector: button } }],
+        ["wait_for", { tabId, text: "Request finished" }],
+        ...(again
+          ? [
+              ["type", { tabId, target: note, text: "A new draft" }] satisfies [
+                string,
+                DynamicToolCallParams["arguments"],
+              ],
+            ]
+          : []),
+      ];
+      for (const [tool, args] of steps) {
+        const result = await call(host, THREAD_ID, tool, args);
+        assert(result.success, `The fixture could not run ${tool} for ${mode}: ${toolText(result)}`);
+      }
+      return tabId;
+    };
+    const savedTabs = [await saveNote("json"), await saveNote("form"), await saveNote("multipart")];
+    const unsavedTabs = {
+      "failed-save": await saveNote("failed"),
+      "request-without-the-text": await saveNote("event"),
+      "request-to-another-site": await saveNote("other"),
+      "toolbar-button": await saveNote("bold", "#bold"),
+      "edit-after-save": await saveNote("again", "#save", true),
+    };
+    running.delete(THREAD_ID);
+    for (const tabId of savedTabs) await waitForClosed(host, tabId, "A tab with saved text stayed open.");
+    recordCases("tab-with-text-saved-by-a-button-closes");
+    for (const [name, tabId] of Object.entries(unsavedTabs)) {
+      await stayOpen(host, tabId, `A tab with an unsent draft closed: ${name}.`);
+      recordCases(`${name}-keeps-draft-tab`);
+      await runCauseEffect(host.close(tabId));
+    }
 
     phase("popup-typed-text-keeps-opener");
     running.add(THREAD_ID);

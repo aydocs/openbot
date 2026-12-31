@@ -1,7 +1,10 @@
 import type { WebContents } from "electron";
 import { liveFrames } from "./browser-live-frames";
+import type { SentBody } from "./browser-page-requests";
 
 const USER_EDITS_WORLD = 1_020;
+const PRESS_TO_SEND_MS = 5_000;
+const MIN_SENT_TEXT_LENGTH = 6;
 
 const HELD_TEXT_FUNCTION = `(element) => {
   const role = element.getAttribute("role") ?? "";
@@ -16,14 +19,15 @@ const HELD_TEXT_FUNCTION = `(element) => {
 
 const WATCH_EDITS_SCRIPT = `(() => {
   if (globalThis.openbotUserEdits) return;
-  const edited = new Set();
-  globalThis.openbotUserEdits = edited;
+  const edited = new Map();
+  const edits = { edited, pressedAt: 0 };
+  globalThis.openbotUserEdits = edits;
   const recordEdit = (event) => {
     let field = event.composedPath()[0];
     if (!(field instanceof HTMLElement)) return;
     while (field !== document.body && field.parentElement?.isContentEditable && field.isContentEditable)
       field = field.parentElement;
-    edited.add(field);
+    edited.set(field, Date.now());
   };
   const recordTrustedEdit = (event) => {
     if (event.isTrusted) recordEdit(event);
@@ -39,15 +43,22 @@ const WATCH_EDITS_SCRIPT = `(() => {
     if (event.isTrusted && event.key === "Enter" && target?.localName === "input") edited.delete(target);
   }, true);
   addEventListener("submit", (event) => {
-    for (const element of edited) if (event.target.contains(element)) edited.delete(element);
+    for (const element of edited.keys()) if (event.target.contains(element)) edited.delete(element);
+  }, true);
+  addEventListener("click", (event) => {
+    if (!event.isTrusted) return;
+    const button = event.composedPath().find((node) =>
+      node instanceof Element && node.matches("button, a, [role=button], [role=menuitem], input[type=button], input[type=submit], input[type=image]"));
+    if (!button || button.isContentEditable || button.closest("[role=toolbar], [aria-pressed]")) return;
+    edits.pressedAt = Date.now();
   }, true);
 })()`;
 
 const EDITED_TEXT_SCRIPT = `(() => {
   const heldText = ${HELD_TEXT_FUNCTION};
-  const edited = globalThis.openbotUserEdits;
+  const edited = globalThis.openbotUserEdits?.edited;
   if (!edited) return false;
-  for (const element of edited) {
+  for (const element of edited.keys()) {
     if (!element.isConnected) {
       edited.delete(element);
       continue;
@@ -56,6 +67,24 @@ const EDITED_TEXT_SCRIPT = `(() => {
   }
   return false;
 })()`;
+
+const SENT_TEXT_FUNCTION = `(body, startedAt) => {
+  const edits = globalThis.openbotUserEdits;
+  if (!edits || startedAt < edits.pressedAt || startedAt - edits.pressedAt > ${PRESS_TO_SEND_MS}) return;
+  const sources = [body];
+  try {
+    sources.push(decodeURIComponent(body.replaceAll("+", " ")));
+  } catch {}
+  const sent = sources.map((source) => source.replace(/\\r\\n?/g, "\\n"));
+  const escaped = (text) => JSON.stringify(text).slice(1, -1);
+  for (const [element, editedAt] of edits.edited) {
+    if (editedAt > edits.pressedAt) continue;
+    const text = ((element.isContentEditable ? element.textContent : element.value) ?? "").trim();
+    if (text.length < ${MIN_SENT_TEXT_LENGTH}) continue;
+    const forms = [text, escaped(text), escaped(escaped(text))];
+    if (sent.some((source) => forms.some((form) => source.includes(form)))) edits.edited.delete(element);
+  }
+}`;
 
 const FRAME_TEXT_SCRIPT = `(() => {
   const heldText = ${HELD_TEXT_FUNCTION};
@@ -70,6 +99,12 @@ export function watchUserEdits(contents: WebContents): void {
   void contents
     .executeJavaScriptInIsolatedWorld(USER_EDITS_WORLD, [{ code: WATCH_EDITS_SCRIPT }])
     .catch(() => undefined);
+}
+
+export function releaseSentText(contents: WebContents, { text, startedAt }: SentBody): void {
+  if (contents.isDestroyed()) return;
+  const code = `(${SENT_TEXT_FUNCTION})(${JSON.stringify(text)}, ${startedAt})`;
+  void contents.executeJavaScriptInIsolatedWorld(USER_EDITS_WORLD, [{ code }]).catch(() => undefined);
 }
 
 export async function pageHoldsUnsentText(contents: WebContents): Promise<boolean> {
