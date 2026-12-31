@@ -2726,6 +2726,15 @@ const endedAfterReply = await afterGreeting((call) => {
   replyPart(call, "Ciao!");
   call.receive(turnComplete);
 });
+const lateGoodbye = await afterGreeting(
+  (call) => {
+    call.receive(turnComplete);
+    replyPart(call, "Ciao!");
+    receiveAll(call, transcript("Ciao"), turnComplete);
+  },
+  [transcript("Buongiorno")],
+);
+check('"ciao" that arrives after its answer starts ends the call (#46752)', lateGoodbye === 1, lateGoodbye);
 check('"ciao" from the user after such a reply is over ends the call (#46752)', endedAfterReply === 1, endedAfterReply);
 
 await mkdir(OUT, { recursive: true });

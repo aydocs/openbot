@@ -1112,6 +1112,8 @@ export function createCallReplies(): CallReplies {
   let agentLine = "";
   let agentLineAt = Number.NEGATIVE_INFINITY;
   let agentLineOpen = false;
+  let answersUserLine = false;
+  let heardUserLine = false;
   let userSpoke = false;
   let userLineOpen = false;
   let agentSpoke = false;
@@ -1123,7 +1125,9 @@ export function createCallReplies(): CallReplies {
       if (role === "user") {
         if (hasWords && !userLineOpen) {
           const overReply = agentLineOpen || performance.now() - agentLineAt <= REPLY_ECHO_MS;
-          repliedBefore = replied && !(overReply && startsWithCiao(agentLine));
+          repliedBefore = replied && !(overReply && answersUserLine && startsWithCiao(agentLine));
+          if (agentLineOpen && !answersUserLine) answersUserLine = true;
+          else heardUserLine = true;
           userSpoke = true;
           userLineOpen = true;
         }
@@ -1131,7 +1135,11 @@ export function createCallReplies(): CallReplies {
         return;
       }
       if (hasWords) {
-        if (!agentLineOpen) agentLineAt = performance.now();
+        if (!agentLineOpen) {
+          agentLineAt = performance.now();
+          answersUserLine = heardUserLine;
+          heardUserLine = false;
+        }
         agentLine = final || !agentLineOpen ? text : agentLine + text;
         agentLineOpen = true;
         agentSpoke = true;
