@@ -41,6 +41,15 @@ export default defineConfig({
     define: perfProbesDefine,
     plugins: [
       benchBuildMarker(),
+      {
+        name: "bundle-transcription-host-reading",
+        enforce: "pre",
+        resolveId(source, importer) {
+          if (source === "@openbot/contracts/tinyasr-reading" && importer?.endsWith("/tinyasr-native.ts")) {
+            return `${normalizePath(resolve("packages/contracts/src/tinyasr-reading.ts"))}?transcription-host`;
+          }
+        },
+      },
       threeGameLibraryAsset(resolve(".")),
       studioStarterPages(resolve(".")),
       pdfCMapFiles(),

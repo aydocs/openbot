@@ -19,7 +19,9 @@ Gerçek fiyat ve kalite ölçülmez. Uygun seçenek bulunamazsa mevcut model kor
 
 ### Sesle açma
 
-Linux üzerinde Python 3, arecord, PocketSphinx 5.1.1 ve Glide gerekir. Kaynaktan derlerken PocketSphinx'i /usr/bin/python3 tarafından görülen bir sistem paketine ya da paketlenen resources/smart-desktop dizinine kur. Python uzantısının işlemci ve Python sürümüyle uyumlu olması gerekir.
+Linux paketi hazırlanırken Electron Builder, PocketSphinx 5.1.1'i doğrulanmış paket özetleriyle doğrudan resources/smart-desktop dizinine kurar. Ardından sistem paketlerini kullanmadan anahtar kelime dosyasını ve ses modelini yüklemeyi dener. Bu adım başarısız olursa paketleme durur.
+
+Hedef mimaride Linux, /usr/bin/python3 ve pip ile derle. Hazır Python paketi bulunmazsa C derleyicisi, CMake ve Python geliştirme dosyaları da gerekir. Çalıştıran makinede aynı Python ana ve alt sürümü, arecord ve Glide gerekir. Kaynaktan doğrudan çalıştırırken PocketSphinx 5.1.1 ayrıca /usr/bin/python3 tarafından erişilebilir olmalıdır.
 
 Dinlemeyi açınca en fazla 30 dakika mikrofondan yerel olarak örnek alınır. Ses dosyası yazılmaz. İngilizce “Hey OpenBot” algılanınca dinleme biter ve Glide açılır. Gerçek seslerde kaçırma veya yanlış tetikleme olabilir. Glide'ın kendi izin ve sağlayıcı ayarları geçerlidir. Aynı menüden durdurabilirsin.
 

@@ -6,6 +6,7 @@ protocols:
     schemes:
       - openbot
 asar: true
+afterPack: scripts/smart-desktop/package.cjs
 artifactName: ${productName}-${version}-${arch}.${ext}
 electronUpdaterCompatibility: ">=2.16"
 electronFuses:
