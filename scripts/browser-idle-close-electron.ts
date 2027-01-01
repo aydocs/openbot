@@ -54,21 +54,30 @@ const LEAVING_PAGE = `<!doctype html><meta charset="utf-8"><title>leaving</title
 </script>`;
 const SAVE_PAGE = `<!doctype html><meta charset="utf-8"><title>save</title>
 <main><label>Note <textarea id="note"></textarea></label><button id="save" type="button">Save</button>
-<div role="toolbar"><button id="bold" type="button">Bold</button></div><button id="preview" role="tab" type="button">Preview</button><p id="status"></p></main><script>
+<div role="toolbar"><button id="bold" type="button">Bold</button></div><button id="preview" role="tab" type="button">Preview</button>
+<button id="render" type="button">Preview</button><p id="status"></p></main><script>
   const mode = new URLSearchParams(location.search).get("mode");
-  const paths = { failed: "/save-failed", expired: "/save-expired", other: "http://localhost:" + location.port + "/save" };
+  const paths = { failed: "/save-failed", expired: "/save-expired", form: "/save-empty", refused: "/save-answer", render: "/save-answer", other: "http://localhost:" + location.port + "/save" };
   const save = async () => {
     const text = mode === "event" ? "click" : note.value;
     const fields = new FormData();
     fields.append("text", text);
     const bodies = { form: new URLSearchParams({ text }), multipart: fields };
     await fetch(paths[mode] ?? "/save", { method: "POST", mode: "no-cors", body: bodies[mode] ?? JSON.stringify({ text }) }).catch(() => undefined);
+    if (mode === "rewrite") note.value = "A rewritten text that nobody sent";
     document.getElementById("status").textContent = "Request finished";
   };
   document.getElementById("save").onclick = save;
   document.getElementById("bold").onclick = save;
   document.getElementById("preview").onclick = save;
+  document.getElementById("render").onclick = save;
 </script>`;
+const SAVE_STATUS: Record<string, number> = {
+  "/save-empty": 204,
+  "/save-failed": 500,
+  "/save-expired": 302,
+  "/save-answer": 200,
+};
 const PAGES: Record<string, string> = {
   "/launch": LAUNCH_PAGE,
   "/framed": FRAMED_PAGE,
@@ -89,9 +98,9 @@ const server = createServer((request, response) => {
   }
   if (request.url?.startsWith("/save") && request.method === "POST") {
     request.resume();
-    response.statusCode = request.url === "/save-failed" ? 500 : request.url === "/save-expired" ? 302 : 200;
+    response.statusCode = SAVE_STATUS[request.url] ?? 201;
     if (response.statusCode === 302) response.setHeader("Location", "/login");
-    response.end();
+    response.end(response.statusCode === 200 ? JSON.stringify({ errors: [{ message: "Not saved" }] }) : undefined);
     return;
   }
   response.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -227,6 +236,9 @@ async function main(): Promise<void> {
       "request-without-the-text": await saveNote("event"),
       "request-to-another-site": await saveNote("other"),
       "save-that-redirects-to-sign-in": await saveNote("expired"),
+      "save-answered-200-with-an-error": await saveNote("refused"),
+      "preview-button": await saveNote("render", "#render"),
+      "text-that-the-page-writes-after-the-save": await saveNote("rewrite"),
       "preview-tab": await saveNote("preview", "#preview"),
       "toolbar-button": await saveNote("bold", "#bold"),
       "edit-after-save": await saveNote("again", "#save", true),

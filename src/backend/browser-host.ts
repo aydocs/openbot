@@ -396,6 +396,7 @@ function viewContextMenu(
     ...(image === undefined ? {} : { image }),
   };
 }
+const SAVED_STATUSES: ReadonlySet<number> = new Set([201, 204, 205]);
 const IDLE_TAB_SLEEP_MS = 15 * 60_000;
 const LOW_MEMORY_TAB_SLEEP_MS = 5 * 60_000;
 const IDLE_TAB_SWEEP_MS = 60_000;
@@ -6201,7 +6202,13 @@ export class BrowserHost {
       const sent = this.#pageRequests.body(details);
       this.#pageRequestEnded(details);
       const tab = [...this.#tabs.values()].find((candidate) => candidate.contents.id === details.webContentsId);
-      if (tab && sent && details.statusCode < 400 && this.#agentRunsTab(tab) && ownSiteRequest(tab, details.url))
+      if (
+        tab &&
+        sent &&
+        SAVED_STATUSES.has(details.statusCode) &&
+        this.#agentRunsTab(tab) &&
+        ownSiteRequest(tab, details.url)
+      )
         releaseSentText(tab.contents, sent);
       if (tab && details.resourceType === "mainFrame")
         this.#noteProxyLoad(tab, details.statusCode === 407 ? "signIn" : null);

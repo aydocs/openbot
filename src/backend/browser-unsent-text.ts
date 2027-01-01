@@ -17,6 +17,9 @@ const HELD_TEXT_FUNCTION = `(element) => {
   return typeof text === "string" && text.replace(/[\\s\\u200b\\ufeff]/g, "") !== "";
 }`;
 
+const FIELD_TEXT_FUNCTION = `(element) =>
+  String((element.isContentEditable ? element.textContent : element.value) ?? "").trim()`;
+
 const WATCH_EDITS_SCRIPT = `(() => {
   if (globalThis.openbotUserEdits) return;
   const edited = new Map();
@@ -27,7 +30,7 @@ const WATCH_EDITS_SCRIPT = `(() => {
     if (!(field instanceof HTMLElement)) return;
     while (field !== document.body && field.parentElement?.isContentEditable && field.isContentEditable)
       field = field.parentElement;
-    edited.set(field, Date.now());
+    edited.set(field, { editedAt: Date.now() });
   };
   const recordTrustedEdit = (event) => {
     if (event.isTrusted) recordEdit(event);
@@ -56,19 +59,21 @@ const WATCH_EDITS_SCRIPT = `(() => {
 
 const EDITED_TEXT_SCRIPT = `(() => {
   const heldText = ${HELD_TEXT_FUNCTION};
+  const fieldText = ${FIELD_TEXT_FUNCTION};
   const edited = globalThis.openbotUserEdits?.edited;
   if (!edited) return false;
-  for (const element of edited.keys()) {
+  for (const [element, { sentText }] of edited) {
     if (!element.isConnected) {
       edited.delete(element);
       continue;
     }
-    if (heldText(element)) return true;
+    if (heldText(element) && fieldText(element) !== sentText) return true;
   }
   return false;
 })()`;
 
 const SENT_TEXT_FUNCTION = `(body, startedAt) => {
+  const fieldText = ${FIELD_TEXT_FUNCTION};
   const edits = globalThis.openbotUserEdits;
   if (!edits || startedAt < edits.pressedAt || startedAt - edits.pressedAt > ${PRESS_TO_SEND_MS}) return;
   const sources = [body];
@@ -77,12 +82,12 @@ const SENT_TEXT_FUNCTION = `(body, startedAt) => {
   } catch {}
   const sent = sources.map((source) => source.replace(/\\r\\n?/g, "\\n"));
   const escaped = (text) => JSON.stringify(text).slice(1, -1);
-  for (const [element, editedAt] of edits.edited) {
-    if (editedAt > edits.pressedAt) continue;
-    const text = String((element.isContentEditable ? element.textContent : element.value) ?? "").trim();
+  for (const [element, edit] of edits.edited) {
+    if (edit.editedAt > edits.pressedAt) continue;
+    const text = fieldText(element);
     if (text.length < ${MIN_SENT_TEXT_LENGTH}) continue;
     const forms = [text, escaped(text), escaped(escaped(text))];
-    if (sent.some((source) => forms.some((form) => source.includes(form)))) edits.edited.delete(element);
+    if (sent.some((source) => forms.some((form) => source.includes(form)))) edit.sentText = text;
   }
 }`;
 
