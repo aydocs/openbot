@@ -57,6 +57,7 @@ import {
   Menu,
   type NativeImage,
   nativeImage,
+  type OnCompletedListenerDetails,
   type OnHeadersReceivedListenerDetails,
   type Rectangle,
   type Session,
@@ -396,7 +397,6 @@ function viewContextMenu(
     ...(image === undefined ? {} : { image }),
   };
 }
-const SAVED_STATUSES: ReadonlySet<number> = new Set([201, 204, 205]);
 const IDLE_TAB_SLEEP_MS = 15 * 60_000;
 const LOW_MEMORY_TAB_SLEEP_MS = 5 * 60_000;
 const IDLE_TAB_SWEEP_MS = 60_000;
@@ -754,6 +754,13 @@ function tabStorageOrigins(tab: BrowserHostTab): Set<string> {
   return new Set(
     frameOrigins(contents).filter((origin) => webPageOrigin(origin) !== null && originSite(origin) === site),
   );
+}
+
+function confirmsSave({ method, statusCode, responseHeaders }: OnCompletedListenerDetails): boolean {
+  const names = new Set(Object.keys(responseHeaders ?? {}).map((name) => name.toLowerCase()));
+  if (names.has("precognition") || names.has("precognition-success")) return false;
+  if (statusCode === 201) return names.has("location");
+  return (statusCode === 204 || statusCode === 205) && (method === "PUT" || method === "PATCH");
 }
 
 function ownSiteRequest(tab: BrowserHostTab, url: string): boolean {
@@ -6202,13 +6209,7 @@ export class BrowserHost {
       const sent = this.#pageRequests.body(details);
       this.#pageRequestEnded(details);
       const tab = [...this.#tabs.values()].find((candidate) => candidate.contents.id === details.webContentsId);
-      if (
-        tab &&
-        sent &&
-        SAVED_STATUSES.has(details.statusCode) &&
-        this.#agentRunsTab(tab) &&
-        ownSiteRequest(tab, details.url)
-      )
+      if (tab && sent && confirmsSave(details) && this.#agentRunsTab(tab) && ownSiteRequest(tab, details.url))
         releaseSentText(tab.contents, sent);
       if (tab && details.resourceType === "mainFrame")
         this.#noteProxyLoad(tab, details.statusCode === 407 ? "signIn" : null);

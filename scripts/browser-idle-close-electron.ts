@@ -57,13 +57,25 @@ const SAVE_PAGE = `<!doctype html><meta charset="utf-8"><title>save</title>
 <div role="toolbar"><button id="bold" type="button">Bold</button></div><button id="preview" role="tab" type="button">Preview</button>
 <button id="render" type="button">Preview</button><p id="status"></p></main><script>
   const mode = new URLSearchParams(location.search).get("mode");
-  const paths = { failed: "/save-failed", expired: "/save-expired", form: "/save-empty", refused: "/save-answer", render: "/save-answer", other: "http://localhost:" + location.port + "/save" };
+  const requests = {
+    form: ["PUT", "/save-empty"],
+    multipart: ["PATCH", "/save-empty"],
+    failed: ["POST", "/save-failed"],
+    expired: ["POST", "/save-expired"],
+    refused: ["POST", "/save-answer"],
+    posted: ["POST", "/save-empty"],
+    validated: ["PUT", "/save-validation"],
+    render: ["POST", "/save-preview"],
+    other: ["POST", "http://localhost:" + location.port + "/save", "no-cors"],
+  };
+  const [method, path, fetchMode] = requests[mode] ?? ["POST", "/save"];
   const save = async () => {
     const text = mode === "event" ? "click" : note.value;
     const fields = new FormData();
     fields.append("text", text);
     const bodies = { form: new URLSearchParams({ text }), multipart: fields };
-    await fetch(paths[mode] ?? "/save", { method: "POST", mode: "no-cors", body: bodies[mode] ?? JSON.stringify({ text }) }).catch(() => undefined);
+    const body = bodies[mode] ?? JSON.stringify({ text });
+    await fetch(path, { method, mode: fetchMode, body }).catch(() => undefined);
     if (mode === "rewrite") note.value = "A rewritten text that nobody sent";
     document.getElementById("status").textContent = "Request finished";
   };
@@ -72,11 +84,14 @@ const SAVE_PAGE = `<!doctype html><meta charset="utf-8"><title>save</title>
   document.getElementById("preview").onclick = save;
   document.getElementById("render").onclick = save;
 </script>`;
-const SAVE_STATUS: Record<string, number> = {
-  "/save-empty": 204,
-  "/save-failed": 500,
-  "/save-expired": 302,
-  "/save-answer": 200,
+const SAVE_ANSWERS: Record<string, { status: number; headers?: Record<string, string>; body?: string }> = {
+  "/save": { status: 201, headers: { Location: "/notes/1" } },
+  "/save-empty": { status: 204 },
+  "/save-failed": { status: 500 },
+  "/save-expired": { status: 302, headers: { Location: "/login" } },
+  "/save-answer": { status: 200, body: JSON.stringify({ errors: [{ message: "Not saved" }] }) },
+  "/save-validation": { status: 204, headers: { Precognition: "true", "Precognition-Success": "true" } },
+  "/save-preview": { status: 201, body: "<p>Preview</p>" },
 };
 const PAGES: Record<string, string> = {
   "/launch": LAUNCH_PAGE,
@@ -96,11 +111,10 @@ const server = createServer((request, response) => {
     uploads += 1;
     return;
   }
-  if (request.url?.startsWith("/save") && request.method === "POST") {
+  const answer = request.method === "GET" ? undefined : SAVE_ANSWERS[request.url ?? ""];
+  if (answer) {
     request.resume();
-    response.statusCode = SAVE_STATUS[request.url] ?? 201;
-    if (response.statusCode === 302) response.setHeader("Location", "/login");
-    response.end(response.statusCode === 200 ? JSON.stringify({ errors: [{ message: "Not saved" }] }) : undefined);
+    response.writeHead(answer.status, answer.headers).end(answer.body);
     return;
   }
   response.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -237,7 +251,9 @@ async function main(): Promise<void> {
       "request-to-another-site": await saveNote("other"),
       "save-that-redirects-to-sign-in": await saveNote("expired"),
       "save-answered-200-with-an-error": await saveNote("refused"),
-      "preview-button": await saveNote("render", "#render"),
+      "preview-answered-201": await saveNote("render", "#render"),
+      "validation-answered-204": await saveNote("validated"),
+      "post-answered-204": await saveNote("posted"),
       "text-that-the-page-writes-after-the-save": await saveNote("rewrite"),
       "preview-tab": await saveNote("preview", "#preview"),
       "toolbar-button": await saveNote("bold", "#bold"),
@@ -246,8 +262,13 @@ async function main(): Promise<void> {
     running.delete(THREAD_ID);
     for (const tabId of savedTabs) await waitForClosed(host, tabId, "A tab with saved text stayed open.");
     recordCases("tab-with-text-saved-by-a-button-closes");
+    const keptUntil = Date.now() + KEPT_WINDOW_MS;
+    while (Date.now() < keptUntil) {
+      for (const [name, tabId] of Object.entries(unsavedTabs))
+        assert(isOpen(host, tabId), `A tab with an unsent draft closed: ${name}.`);
+      await tabsChanged(host, Math.min(keptUntil, Date.now() + 250));
+    }
     for (const [name, tabId] of Object.entries(unsavedTabs)) {
-      await stayOpen(host, tabId, `A tab with an unsent draft closed: ${name}.`);
       recordCases(`${name}-keeps-draft-tab`);
       await runCauseEffect(host.close(tabId));
     }
