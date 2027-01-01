@@ -172,6 +172,7 @@ import {
 } from "./session-configuration";
 import { OWNER_PIN_KEY } from "./sidebar-pin-store";
 import { singleInstanceExitMessage, singleInstanceOwnerPid } from "./single-instance-owner";
+import { smartDesktop } from "./smart-desktop";
 import { StartAttempts, takeForcedRendererStop, takeForcedStartFailure } from "./start-attempts";
 import { compatiblePreviousRelease, readDatabaseSchemaVersion } from "./start-recovery-release";
 import { openStartRecoveryWindow, type StartRecovery } from "./start-recovery-window";
@@ -2482,6 +2483,23 @@ if (!hasSingleInstanceLock) {
       const screenModeMenu = built.screenAsk?.available ? () => openScreen("quick", "menu") : null;
       const askScreenTray = built.screenAsk?.available ? () => openScreen("area", "tray") : null;
       const screenModeTray = built.screenAsk?.available ? () => openScreen("quick", "tray") : null;
+      const smart =
+        process.platform === "linux"
+          ? smartDesktop(() => {
+              if (
+                built.screenAsk?.rendererId === undefined &&
+                built.screenAsk?.hasWorkspace &&
+                built.screenAsk.modeAvailable
+              )
+                built.screenAsk.openMode();
+            })
+          : null;
+      if (smart) teardown.push(0, "smart desktop", smart.dispose);
+      const showSmart = smart
+        ? () => {
+            void smart.show(language.translate, !!built.screenAsk?.modeAvailable && !!built.screenAsk?.hasWorkspace);
+          }
+        : null;
       const applyMenu = () =>
         configureApplicationMenu(
           service,
@@ -2494,6 +2512,7 @@ if (!hasSingleInstanceLock) {
           quitFor,
           askScreenMenu,
           screenModeMenu,
+          showSmart,
         );
       applyMenu();
       backgroundTray = createBackgroundTray({
@@ -2523,6 +2542,7 @@ if (!hasSingleInstanceLock) {
         open: () => reopenMainWindow(),
         askScreen: askScreenTray,
         screenMode: screenModeTray,
+        showSmart,
         canUseScreenMode: () => built.screenAsk?.modeAvailable ?? false,
         quit: () => quitFor("tray"),
         stopRemoteControl: () => {

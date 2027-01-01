@@ -176,6 +176,11 @@ linux:
   icon: build/icon-production.png
   synopsis: A local-first multi-agent desktop workspace.
   extraResources:
+    - from: scripts/smart-desktop
+      to: smart-desktop
+      filter:
+        - "*.py"
+        - "keywords.txt"
     - from: build/linux/openbot.apparmor
       to: linux/openbot.apparmor
     - from: scripts/hosting

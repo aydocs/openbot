@@ -1,6 +1,7 @@
 import ActivityKit
 import AppIntents
 import AVFAudio
+import Darwin
 import Foundation
 import os
 
@@ -448,10 +449,63 @@ struct OpenOpenBotIntent: AppIntent {
 }
 
 @available(iOS 26.0, *)
+struct WakeComputerIntent: AppIntent {
+  static let title: LocalizedStringResource = "Bilgisayarı uyandır"
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+  static let supportedModes: IntentModes = [.foreground(.immediate)]
+
+  @Parameter(title: "Bilgisayarın yerel IPv4 adresi")
+  var address: String
+
+  @Parameter(title: "Ethernet MAC adresi")
+  var mac: String
+
+  func perform() async throws -> some IntentResult & ReturnsValue<String> {
+    let parts = address.split(separator: ".", omittingEmptySubsequences: false)
+    let ip = parts.compactMap { UInt8($0) }
+    guard ip.count == 4, ip.map({ String($0) }).joined(separator: ".") == address,
+          ip[0] == 10 || (ip[0] == 172 && (16...31).contains(ip[1])) || (ip[0] == 192 && ip[1] == 168),
+          ip[3] != 0, ip[3] != 255 else { throw $address.needsValueError("Yerel IPv4 adresini gir.") }
+    let fields = mac.replacingOccurrences(of: "-", with: ":").split(separator: ":", omittingEmptySubsequences: false)
+    let bytes = fields.compactMap { UInt8($0, radix: 16) }
+    guard fields.count == 6, fields.allSatisfy({ $0.count == 2 && $0.allSatisfy({ $0.isHexDigit }) }),
+          bytes.count == 6, bytes[0] & 1 == 0, bytes.contains(where: { $0 != 0 }) else {
+      throw $mac.needsValueError("Geçerli bir MAC adresi gir.")
+    }
+    var magic = Data(repeating: 255, count: 6)
+    for _ in 0..<16 { magic.append(contentsOf: bytes) }
+    var target = sockaddr_in()
+    target.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    target.sin_family = sa_family_t(AF_INET)
+    target.sin_port = UInt16(9).bigEndian
+    guard inet_pton(AF_INET, address, &target.sin_addr) == 1 else { throw URLError(.badURL) }
+    let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+    guard fd >= 0 else { throw POSIXError(.EIO) }
+    defer { Darwin.close(fd) }
+    let size = socklen_t(target.sin_len)
+    let sent = withUnsafePointer(to: &target) { pointer in
+      pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { destination in
+        magic.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+          Darwin.sendto(fd, buffer.baseAddress, buffer.count, 0, destination, size)
+        }
+      }
+    }
+    guard sent == magic.count else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    return .result(value: "Uyandırma paketi gönderildi. Bilgisayarın açıldığı henüz doğrulanmadı.")
+  }
+}
+
+@available(iOS 26.0, *)
 struct OpenBotAppShortcuts: AppShortcutsProvider {
   static let shortcutTileColor: ShortcutTileColor = .grape
 
   static var appShortcuts: [AppShortcut] {
+    AppShortcut(
+      intent: WakeComputerIntent(),
+      phrases: ["Bilgisayarımı \(.applicationName) ile uyandır"],
+      shortTitle: "Bilgisayarı uyandır",
+      systemImageName: "power"
+    )
     AppShortcut(
       intent: ListAgentsIntent(),
       phrases: ["List \(.applicationName) agents", "Show my agents in \(.applicationName)"],

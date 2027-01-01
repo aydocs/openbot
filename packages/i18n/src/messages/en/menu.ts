@@ -1,6 +1,22 @@
 import { defineMessages } from "../../message";
 
 export const messages = defineMessages("menu", {
+  "menu.smartDesktop": "Smart desktop",
+  "menu.smartRoute": "Automatic model selection",
+  "menu.routeOff": "Off",
+  "menu.routeEconomy": "Economy",
+  "menu.routeBalanced": "Balanced",
+  "menu.routeQuality": "Performance",
+  "menu.routeCustom": "Custom",
+  "menu.stopWake": "Stop listening",
+  "menu.startWake": "Listen for Hey OpenBot",
+  "menu.smartClose": "Close",
+  "menu.smartHelp":
+    "When enabled, the microphone listens locally for up to 30 minutes. “Hey OpenBot” stops detection and opens Glide. Glide uses its own voice and screen permissions.",
+  "menu.routeHelp":
+    "Applies to main chats of Codex agents on this computer with automatic backups. Economy prefers lightweight models on the same account. Performance prefers other models. Balanced uses the request. Custom prefers the first eligible backup for simple requests. Prices may vary.",
+  "menu.routeError": "Could not save model preferences.",
+  "menu.wakeError": "Listening stopped. Check the microphone and local voice package.",
   "menu.stopAllAgents": "Stop all agents",
   "menu.checkForUpdates": "Check for Updates…",
   "menu.preferences": "Settings…",

@@ -1611,6 +1611,7 @@ export function configureApplicationMenu(
   quit: (source: MenuQuitSource) => void,
   askScreen: (() => void) | null,
   screenMode: (() => void) | null,
+  showSmart?: (() => void) | null,
 ): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -1668,6 +1669,9 @@ export function configureApplicationMenu(
       {
         role: "viewMenu",
         submenu: [
+          ...(showSmart
+            ? [{ label: translate("menu.smartDesktop"), accelerator: "CommandOrControl+Alt+Shift+O", click: showSmart }]
+            : []),
           ...(screenMode
             ? [{ id: "screen-mode", label: translate("agent.screenAsk.live.title"), click: screenMode }]
             : []),
