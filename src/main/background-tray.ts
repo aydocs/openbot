@@ -79,6 +79,7 @@ export function createBackgroundTray(options: {
   translate: AppTranslate;
   open: () => void;
   askScreen: (() => void) | null;
+  showSmart?: (() => void) | null;
   screenMode: (() => void) | null;
   canUseScreenMode: () => boolean;
   quit: () => void;
@@ -118,6 +119,7 @@ export function createBackgroundTray(options: {
       items.push(...macMenuItems(menuBar, translate, askScreen, screenMode, quit));
     } else {
       items.push({ label: translate("menu.trayOpen"), click: open });
+      if (options.showSmart) items.push({ label: translate("menu.smartDesktop"), click: options.showSmart });
       if (screenMode) items.push({ label: translate("agent.screenAsk.live.title"), click: screenMode });
       if (askScreen) items.push({ label: translate("agent.screenAsk.title"), click: askScreen });
       items.push({ type: "separator" }, { label: translate("menu.trayQuit"), click: quit });

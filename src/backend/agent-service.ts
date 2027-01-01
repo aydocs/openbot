@@ -3368,6 +3368,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         blockedBackups: (agentId) => this.#retryBlockedBackups(agentId, null),
         mayFailOver: (agentId) => this.#mayFailOver(agentId),
         mayContinueOnBackup: (agentId) => this.#mayContinueStoppedWork(agentId),
+        routeReady: (agent, model) => {
+          const choice = { provider: agent.provider, providerAccountId: agent.providerAccountId, model };
+          return (
+            laneModelHooks.allowed(agent, choice) &&
+            laneModelHooks.ready(agent, choice) &&
+            !laneModelHooks.held(agent, choice)
+          );
+        },
         runAgent: (agent, taskId) => this.#laneRunAgent(agent, taskId),
         runStarted: (agent, taskId, run, messageIds) => {
           const lane = this.#laneOfTask(taskId);

@@ -2,6 +2,22 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/menu";
 
 export const messages = {
+  "menu.smartDesktop": "Akıllı masaüstü",
+  "menu.smartRoute": "Otomatik model seçimi",
+  "menu.routeOff": "Kapalı",
+  "menu.routeEconomy": "Ekonomik",
+  "menu.routeBalanced": "Dengeli",
+  "menu.routeQuality": "Performans",
+  "menu.routeCustom": "Özel",
+  "menu.stopWake": "Dinlemeyi durdur",
+  "menu.startWake": "Hey OpenBot’u dinle",
+  "menu.smartClose": "Kapat",
+  "menu.smartHelp":
+    "Dinlemeyi açarsan mikrofon en fazla 30 dakika yerel olarak çalışır. “Hey OpenBot” duyulunca dinleme durur ve Glide açılır. Glide kendi ses ve ekran izinlerini kullanır.",
+  "menu.routeHelp":
+    "Bu bilgisayardaki otomatik yedekleri açık Codex ajanlarının ana sohbetlerinde geçerlidir. Aynı hesaptaki hafif modelleri ekonomik modda, diğerlerini performans modunda tercih eder. Dengeli mod isteğe göre seçer. Özel mod kısa ve basit isteklerde ilk uygun yedeği seçer. Fiyat garantisi yoktur.",
+  "menu.routeError": "Model tercihi kaydedilemedi.",
+  "menu.wakeError": "Dinleme durdu. Mikrofonu ve yerel ses paketini kontrol et.",
   "menu.stopAllAgents": "Bütün ajanları durdur",
   "menu.checkForUpdates": "Güncellemeleri Kontrol Et…",
   "menu.preferences": "Tercihler…",

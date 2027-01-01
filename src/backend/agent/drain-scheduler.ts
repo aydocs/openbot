@@ -109,6 +109,7 @@ import type { ProviderRuntime } from "./provider-runtime";
 import type { RoutineScheduler } from "./routine-scheduler";
 import { REPLY_DELAYS_MS, RoutineStartRetry } from "./routine-start-retry";
 import { sessionSettingsOverrides } from "./session-settings";
+import { readRoute, smartRoute } from "./smart-route";
 import type { StoppedProgramsNote } from "./stopped-programs";
 import {
   isCodexCompactionRefusal,
@@ -194,6 +195,7 @@ export interface DrainHooks extends TurnInputHooks {
   blockedBackups(agentId: string): BlockedBackups | null;
   mayFailOver(agentId: string): boolean;
   mayContinueOnBackup(agentId: string): boolean;
+  routeReady(agent: AgentSummary, model: string): boolean;
   runAgent(agent: AgentSummary, taskId: string | null): AgentSummary;
   runStarted(agent: AgentSummary, taskId: string, run: AgentSummary, messageIds: readonly string[]): void;
   runFailsOver(agent: AgentSummary, taskId: string, run: AgentSummary): boolean;
@@ -1616,7 +1618,24 @@ export class DrainScheduler {
         this.#mailboxSync.emitQueue(delivery.recipientAgentId);
       }
       const savedAgent = yield* this.#store.getOrCreate(delivery.recipientAgentId).pipe(toDeliveryStartFailed);
-      const agent = this.#hooks.runAgent(savedAgent, laneTaskId(lane));
+      const baseAgent = this.#hooks.runAgent(savedAgent, laneTaskId(lane));
+      const agent =
+        baseAgent === savedAgent &&
+        taskId === null &&
+        !channelDelivery &&
+        !messagingDelivery &&
+        batch.length === 1 &&
+        delivery.sender.kind === "user" &&
+        !delivery.attachments.length &&
+        baseAgent.backupModels?.automatic
+          ? smartRoute(
+              baseAgent,
+              delivery.text,
+              readRoute(this.#store.database.userDataPath),
+              (model) =>
+                this.#hooks.servesModel(model, baseAgent.provider, null) && this.#hooks.routeReady(baseAgent, model),
+            )
+          : baseAgent;
       if (agent !== savedAgent) ownRun = agent;
       yield* checkAgentFolders(agent);
       requestedModel = agent.model;
